@@ -442,7 +442,7 @@ header.top p{margin:6px 0 0;color:var(--muted);font-size:14px}
 @media (max-width:640px){.g2,.g3{grid-template-columns:1fr}}
 label.f{display:block;font-weight:700;font-size:14.5px;margin-bottom:4px}
 label.f small,.f-sub{font-weight:400;color:var(--muted);font-size:12.5px;margin-left:4px}
-input[type=text],textarea{width:100%;font-size:17px;padding:10px 12px;border:1.5px solid var(--line);border-radius:10px;background:#fff;color:var(--accent);
+input[type=text],input[type=url],textarea{width:100%;font-size:17px;padding:10px 12px;border:1.5px solid var(--line);border-radius:10px;background:#fff;color:var(--accent);
   font-family:"LXGW WenKai TC","Noto Sans TC",sans-serif;outline:none;transition:border-color .15s,box-shadow .15s}
 input:focus,textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
 textarea{resize:vertical;min-height:150px;line-height:1.75}
@@ -474,6 +474,16 @@ textarea{resize:vertical;min-height:150px;line-height:1.75}
 .imgtools{display:none;gap:8px;justify-content:center;margin-top:8px}
 .imgtools.show{display:flex}
 .pcard input[type=text]{margin-top:8px;font-size:15.5px}
+.pcard[hidden]{display:none}
+.addph{margin-top:12px}
+.vids{display:grid;gap:12px;margin-top:10px}
+.vrow{display:grid;grid-template-columns:minmax(0,1fr) 132px;gap:12px;align-items:start;border:1.5px solid #222;border-radius:12px;padding:10px}
+.vrow input{margin-top:6px}
+.vrow .qr{width:132px;height:132px;border:1px dashed #bdb8ad;border-radius:8px;display:flex;align-items:center;justify-content:center;text-align:center;font-size:12px;color:var(--muted);background:#fff;overflow:hidden}
+.vrow .qr canvas{width:124px;height:124px;image-rendering:pixelated}
+.vrow .vmsg{font-size:13px;margin-top:4px;color:var(--muted)}
+.vrow .vmsg.bad{color:#b3261e}
+@media (max-width:560px){.vrow{grid-template-columns:minmax(0,1fr) 110px}.vrow .qr{width:110px;height:110px}.vrow .qr canvas{width:102px;height:102px}}
 .cap-row{display:flex;justify-content:flex-end;margin-top:4px}
 
 .btn{font:inherit;font-size:14.5px;border:1.5px solid #222;background:#fff;color:#222;border-radius:10px;padding:8px 14px;cursor:pointer;display:inline-flex;align-items:center;gap:6px}
@@ -593,6 +603,11 @@ textarea{resize:vertical;min-height:150px;line-height:1.75}
     <div class="tab">五、佐證資料</div>
     <p class="hint" style="margin-top:6px">上傳 1～4 張最能說明學習過程的照片（作品、草圖、上課過程、截圖），並寫一句說明。</p>
     <div class="photos" id="photos"></div>
+    <button class="btn ghost addph" type="button" id="addPhoto">＋ 新增照片（最多 8 張）</button>
+    <input type="hidden" data-k="photoN" id="photoN">
+    <h4 style="margin:22px 0 2px;font-family:'Noto Serif TC',serif;font-size:16px">影片連結（選填）</h4>
+    <p class="hint" style="margin-top:2px">有拍成 YouTube 影片或放在雲端的影片，貼上網址會自動變成 QR Code，印在 PDF 上，用手機一掃就能看。YouTube 請設成「公開」或「不公開」（知道連結的人可以看），不要設「私人」。</p>
+    <div class="vids" id="vids"></div>
   </section>
 
   <div class="card" style="margin-top:24px">
@@ -614,10 +629,11 @@ textarea{resize:vertical;min-height:150px;line-height:1.75}
 
 <div class="modal" id="modal" role="dialog" aria-modal="true" aria-labelledby="mtitle">
   <div class="sheet">
-    <h3 id="mtitle">PDF 預覽（共 2 頁）</h3>
+    <h3 id="mtitle">PDF 預覽</h3>
     <div id="warn"></div>
     <img class="prev" id="prev1" alt="第 1 頁預覽">
     <img class="prev" id="prev2" alt="第 2 頁預覽">
+    <img class="prev" id="prev3" alt="第 3 頁預覽" hidden>
     <p class="prev-tip">若按下載沒有反應，也可以長按（或右鍵）預覽圖另存成圖片繳交。</p>
     <div class="acts">
       <button class="btn ghost" type="button" id="closeBtn">返回修改</button>
@@ -662,16 +678,18 @@ textarea{resize:vertical;min-height:150px;line-height:1.75}
 </div>
 <div class="toast" id="toast"></div>
 
+<script src="qrcode.js"></script>
 <script>
 const STORE = "pbhs-portfolio-sheet-v1";
 const APP = "pbhs-portfolio-sheet";
-const SLOTS = ["p1","p2","p3","p4"];
+const SLOTS = ["p1","p2","p3","p4","p5","p6","p7","p8"];
+const VIDS = ["1","2","3"];
 const $ = s => document.querySelector(s);
 const $$ = s => Array.from(document.querySelectorAll(s));
 
 // ---------- photo cards ----------
 $("#photos").innerHTML = SLOTS.map((s,i) => `
-  <div class="pcard">
+  <div class="pcard" data-card="${s}"${i >= 4 ? " hidden" : ""}>
     <h4>照片 ${i+1}${i === 0 ? "" : "<span class='f-sub'>（選填）</span>"}</h4>
     <div class="drop" data-slot="${s}" tabindex="0" role="button" aria-label="上傳照片 ${i+1}">
       <input type="file" accept="image/*">
@@ -686,8 +704,62 @@ $("#photos").innerHTML = SLOTS.map((s,i) => `
     <div class="cap-row"><button class="ai-btn" type="button" data-ai="caption" data-slot-ai="${s}" style="font-size:12px;padding:4px 9px">AI 提示</button></div>
   </div>`).join("");
 
+// ---------- videos (QR) ----------
+$("#vids").innerHTML = VIDS.map(v => `
+  <div class="vrow">
+    <div>
+      <label class="f" for="vt${v}">影片 ${v} 標題</label>
+      <input type="text" id="vt${v}" data-k="vt${v}" maxlength="24" placeholder="例：我的家・空間介紹影片">
+      <input type="url" data-k="vu${v}" data-vid="${v}" inputmode="url" placeholder="貼上網址，例：https://youtu.be/xxxxxxx" aria-label="影片 ${v} 網址">
+      <div class="vmsg" id="vm${v}"></div>
+      <button class="btn ghost sm" type="button" data-qrdl="${v}" style="margin-top:6px" hidden>下載 QR Code 圖片</button>
+    </div>
+    <div class="qr" id="qr${v}">貼上網址後<br>這裡會出現 QR Code</div>
+  </div>`).join("");
+function normUrl(u){
+  u = (u || "").trim(); if (!u) return "";
+  if (!/^https?:\/\//i.test(u) && /^[\w.-]+\.[a-z]{2,}(\/|$)/i.test(u)) u = "https://" + u;
+  try { const x = new URL(u); return /^https?:$/.test(x.protocol) ? x.href : ""; } catch(e){ return ""; }
+}
+function qrModules(text){ if (typeof qrcode !== "function") return null; const q = qrcode(0, "M"); q.addData(text); q.make(); return q; }
+function drawQR(ctx, text, x, y, size){
+  const q = qrModules(text); if (!q) return false;
+  const n = q.getModuleCount(), quiet = 2, cell = size / (n + quiet*2);
+  ctx.save(); ctx.fillStyle = "#fff"; ctx.fillRect(x, y, size, size); ctx.fillStyle = "#111";
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (q.isDark(r, c)) ctx.fillRect(x + (c+quiet)*cell, y + (r+quiet)*cell, cell + 0.35, cell + 0.35);
+  ctx.restore(); return true;
+}
+function drawVidQR(v){
+  const el = document.querySelector(`[data-k="vu${v}"]`), box = $("#qr" + v), msg = $("#vm" + v), dl = document.querySelector(`[data-qrdl="${v}"]`);
+  const raw = el.value.trim(), u = normUrl(raw);
+  dl.hidden = !u; msg.className = "vmsg";
+  if (!raw){ box.innerHTML = "貼上網址後<br>這裡會出現 QR Code"; msg.textContent = ""; return; }
+  if (!u){ box.textContent = "網址看不懂"; msg.textContent = "請貼完整網址，開頭是 https://"; msg.className = "vmsg bad"; return; }
+  const c = document.createElement("canvas"); c.width = c.height = 372; const x = c.getContext("2d");
+  if (!drawQR(x, u, 0, 0, 372)){ box.textContent = "QR Code 產生失敗，請重新整理"; return; }
+  box.innerHTML = ""; box.appendChild(c);
+  const yt = /(^|\.)(youtube\.com|youtu\.be)$/i.test(new URL(u).hostname);
+  msg.textContent = (yt ? "✓ YouTube 連結" : "✓ 已產生") + "，會印在 PDF 第 3 頁。請先用手機掃描試試看。";
+}
+document.addEventListener("input", e => { if (e.target.dataset && e.target.dataset.vid) drawVidQR(e.target.dataset.vid); });
+function videoList(d){ return VIDS.map(v => ({ t:(d["vt"+v] || "").trim(), u:normUrl(d["vu"+v]) })).filter(x => x.u); }
+// ---------- extra photo slots ----------
+function refreshSlots(){
+  const el = $("#photoN"); let n = Math.max(4, Math.min(8, parseInt(el.value, 10) || 4));
+  SLOTS.forEach((s, i) => { if (i >= 4 && (images[s] || (document.querySelector(`[data-k="cap_${s}"]`).value || "").trim())) n = Math.max(n, i + 1); });
+  el.value = String(n);
+  SLOTS.forEach((s, i) => { document.querySelector(`[data-card="${s}"]`).hidden = i >= n; });
+  $("#addPhoto").hidden = n >= 8;
+}
+$("#addPhoto").addEventListener("click", () => {
+  const el = $("#photoN"); el.value = String(Math.min(8, (parseInt(el.value, 10) || 4) + 1)); refreshSlots();
+  const card = document.querySelector(`[data-card="p${el.value}"]`);
+  if (card){ card.scrollIntoView({ block:"nearest", behavior:"smooth" }); card.querySelector(".drop").focus({ preventScroll:true }); }
+  queueSave();
+});
+
 // ---------- state ----------
-const images = { p1:null, p2:null, p3:null, p4:null };
+const images = { p1:null, p2:null, p3:null, p4:null, p5:null, p6:null, p7:null, p8:null };
 function getData(){
   const d = {};
   $$("[data-k]").forEach(el => { d[el.dataset.k] = (el.type === "checkbox" || el.type === "radio") ? el.checked : el.value.trim(); });
@@ -744,6 +816,7 @@ function applySnapshot(s){
   if (!d.ink_blue && !d.ink_black) $('[data-k="ink_blue"]').checked = true;
   const im = s.images || {};
   for (const k of SLOTS) setImage(k, im[k] || null, true);
+  refreshSlots(); VIDS.forEach(drawVidQR);
   updateCounts(); updateProgress(); if (typeof updateSchoolTitle==="function") updateSchoolTitle();
   return true;
 }
@@ -843,6 +916,7 @@ document.addEventListener("click", async e => {
   if (t.dataset.del){ setImage(t.dataset.del, null); }
   if (t.dataset.change){ document.querySelector(`.drop[data-slot="${t.dataset.change}"] input`).click(); }
   if (t.dataset.ai){ openAi(t.dataset.ai, t.dataset.slotAi); }
+  if (t.dataset.qrdl){ const c = document.querySelector(`#qr${t.dataset.qrdl} canvas`); if (c){ const a = document.createElement("a"); a.href = c.toDataURL("image/png"); a.download = `影片${t.dataset.qrdl}_QRCode.png`; document.body.appendChild(a); a.click(); a.remove(); } }
 });
 
 // ---------- AI prompt helper ----------
@@ -940,9 +1014,10 @@ function drawContain(ctx, img, b){
   const w = img.naturalWidth*s, h = img.naturalHeight*s;
   ctx.drawImage(img, b.x + (b.w-w)/2, b.y + (b.h-h)/2, w, h);
 }
+let PTOTAL = 2;
 function footer(ctx, n){
   ctx.save(); ctx.fillStyle = "#8a9399"; ctx.font = `11px ${SANS}`; ctx.textAlign = "center"; ctx.textBaseline = "alphabetic";
-  ctx.fillText(`${schoolName()}　課程學習成果檔案　${n} / 2`, PW/2, PH - 22); ctx.restore();
+  ctx.fillText(`${schoolName()}　課程學習成果檔案　${n} / ${PTOTAL}`, PW/2, PH - 22); ctx.restore();
 }
 function newPage(){
   const c = document.createElement("canvas"); c.width = Math.round(PW*SCALE); c.height = Math.round(PH*SCALE);
@@ -965,6 +1040,9 @@ async function renderPages(blank, ex){
   const srcImgs = ex ? ex.images : blank ? {} : images;
   for (const k of SLOTS) if (srcImgs[k]) imgs[k] = await loadImg(srcImgs[k]);
   const W = PW - M*2;
+  const extra = SLOTS.slice(4).filter(s => imgs[s]);
+  const vids = blank ? [] : videoList(d);
+  PTOTAL = (extra.length || vids.length) ? 3 : 2;
 
   // ===== page 1 =====
   const [c1, x1] = newPage();
@@ -1041,7 +1119,7 @@ async function renderPages(blank, ex){
   sectionBox(x2, "五、佐證資料", M, eY, W, eH);
   hint(x2, "（作品、草圖、上課過程或截圖照片，並在下方寫一句說明）", M + 14, eY + 22);
   const gap = 14, cw = (W - 28 - gap) / 2, top = eY + 34, ch = (eH - 34 - 14 - gap) / 2, capH = 40;
-  SLOTS.forEach((s, i) => {
+  SLOTS.slice(0, 4).forEach((s, i) => {
     const cx = M + 14 + (i % 2) * (cw + gap), cy = top + Math.floor(i / 2) * (ch + gap);
     const ph = ch - capH;
     x2.save(); x2.strokeStyle = "#b9c0c4"; x2.lineWidth = 1; rr(x2, cx, cy, cw, ph, 6); x2.stroke(); x2.restore();
@@ -1052,7 +1130,43 @@ async function renderPages(blank, ex){
     fitLine(x2, d["cap_" + s], cx + 20, cy + ph + 4, cw - 22, capH - 10, color, { max:15, min:9 });
   });
   footer(x2, 2);
-  return [c1, c2];
+  if (PTOTAL < 3) return [c1, c2];
+
+  // ===== page 3：更多照片＋影片 QR =====
+  const [c3, x3] = newPage();
+  let y3 = 70;
+  if (extra.length){
+    const rows = Math.ceil(extra.length / 2), boxH = vids.length ? (rows > 1 ? 640 : 360) : (rows > 1 ? PH - 80 - y3 : 420);
+    sectionBox(x3, "五、佐證資料（續）", M, y3, W, boxH);
+    const gap = 14, cw = (W - 28 - gap) / 2, top = y3 + 18, ch = (boxH - 18 - 14 - gap*(rows-1)) / rows, capH = 40;
+    extra.forEach((s, i) => {
+      const cx = M + 14 + (i % 2) * (cw + gap), cy = top + Math.floor(i / 2) * (ch + gap), ph = ch - capH, no = SLOTS.indexOf(s) + 1;
+      x3.save(); x3.strokeStyle = "#b9c0c4"; x3.lineWidth = 1; rr(x3, cx, cy, cw, ph, 6); x3.stroke(); x3.restore();
+      drawContain(x3, imgs[s], { x:cx+4, y:cy+4, w:cw-8, h:ph-8 });
+      x3.save(); x3.fillStyle = "#444"; x3.font = `700 12px ${SANS}`; x3.textBaseline = "middle"; x3.fillText(`${no}.`, cx + 2, cy + ph + capH/2 + 2); x3.restore();
+      x3.save(); x3.strokeStyle = "#9aa2a6"; x3.lineWidth = 0.9; x3.beginPath(); x3.moveTo(cx + 18, cy + ph + capH - 6); x3.lineTo(cx + cw, cy + ph + capH - 6); x3.stroke(); x3.restore();
+      fitLine(x3, d["cap_" + s], cx + 20, cy + ph + 4, cw - 22, capH - 10, color, { max:15, min:9 });
+    });
+    y3 += boxH + 46;
+  }
+  if (vids.length){
+    const vh = 300;
+    sectionBox(x3, extra.length ? "影片連結" : "五、佐證資料（續）影片連結", M, y3, W, vh);
+    hint(x3, "（用手機相機掃描 QR Code 就能觀看影片）", M + 14, y3 + 22);
+    const n = vids.length, colW = (W - 28) / 3, qs = 168, x0 = M + 14 + (W - 28 - colW*n) / 2;
+    vids.forEach((v, i) => {
+      const cx = x0 + colW*i + (colW - qs)/2, cy = y3 + 38;
+      drawQR(x3, v.u, cx, cy, qs);
+      x3.save(); x3.strokeStyle = "#b9c0c4"; x3.lineWidth = 1; rr(x3, cx - 4, cy - 4, qs + 8, qs + 8, 6); x3.stroke(); x3.restore();
+      fitLine(x3, v.t || `影片 ${i+1}`, x0 + colW*i + 6, cy + qs + 8, colW - 12, 34, color, { max:15, min:10, align:"center" });
+      x3.save(); x3.fillStyle = "#7d868c"; x3.font = `10px ${SANS}`; x3.textAlign = "center"; x3.textBaseline = "top";
+      const full = v.u.replace(/^https?:\/\//, ""); let url = full;
+      while (x3.measureText(url + "…").width > colW - 12 && url.length > 8) url = url.slice(0, -1);
+      x3.fillText(url === full ? full : url + "…", x0 + colW*i + colW/2, cy + qs + 46); x3.restore();
+    });
+  }
+  footer(x3, 3);
+  return [c1, c2, c3];
 }
 
 // ---------- example ----------
@@ -1115,6 +1229,8 @@ $("#previewBtn").addEventListener("click", async () => {
     lastPages = await renderPages(false);
     $("#prev1").src = lastPages[0].toDataURL("image/jpeg", 0.82);
     $("#prev2").src = lastPages[1].toDataURL("image/jpeg", 0.82);
+    $("#prev3").hidden = !lastPages[2]; if (lastPages[2]) $("#prev3").src = lastPages[2].toDataURL("image/jpeg", 0.82);
+    $("#mtitle").textContent = `PDF 預覽（共 ${lastPages.length} 頁）`;
     const m = missingList();
     $("#warn").innerHTML = m.length ? `<div class="warnlist"><b>還有這些沒填，確定要繳交嗎？</b><ul>${m.map(x => `<li>${x}</li>`).join("")}</ul></div>` : "";
     $("#dlMsg").textContent = ""; $("#dlMsg").className = "msg";
@@ -1165,6 +1281,7 @@ $("#cYes").addEventListener("click", () => {
   $$("[data-k]").forEach(el => { if (el.type === "checkbox" || el.type === "radio") el.checked = false; else el.value = ""; });
   $('[data-k="ink_blue"]').checked = true;
   for (const k of SLOTS) setImage(k, null, true);
+  refreshSlots(); VIDS.forEach(drawVidQR);
   try { localStorage.removeItem(STORE); } catch(e) {}
   idb.del(STORE).catch(() => {});
   $("#confirmBox").classList.remove("show"); updateCounts(); updateProgress(); setStatus("已清除，可以重新填寫"); toast("已清除");
