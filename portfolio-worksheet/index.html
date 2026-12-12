@@ -514,8 +514,8 @@ textarea{resize:vertical;min-height:150px;line-height:1.75}
 <body>
 <div class="wrap">
   <header class="top">
-    <small>LEARNING PORTFOLIO · PINBEI SENIOR HIGH SCHOOL</small>
-    <h1><span id="schoolTitle">（學校名稱）</span>　<span>課程學習成果檔案</span></h1>
+    <small>LEARNING PORTFOLIO</small>
+    <h1><span id="schoolTitle" contenteditable="true" spellcheck="false" role="textbox" aria-label="學校名稱（點一下就能輸入）" title="點一下輸入學校名稱" style="cursor:text;outline-offset:4px">（學校名稱）</span>　<span>課程學習成果檔案</span></h1>
     <p>依序填寫五個區塊、加入照片，完成後按「預覽並下載 PDF」繳交</p>
     <div class="steps" id="steps"></div>
     <button class="btn ex-btn" type="button" id="exampleBtn">👀 看填寫範例</button>
@@ -749,7 +749,15 @@ function applySnapshot(s){
 }
 // ---- 學校名稱：學生自己填，或由網址 ?school=學校名稱 帶入 ----
 function schoolName(){ const el=document.getElementById("school"); return (el && el.value.trim()) || "（學校名稱）"; }
-function updateSchoolTitle(){ const t=document.getElementById("schoolTitle"); if(t) t.textContent=schoolName(); }
+function updateSchoolTitle(){ const t=document.getElementById("schoolTitle"); if(t && document.activeElement!==t) t.textContent=schoolName(); }
+(function(){ const t=document.getElementById("schoolTitle"); if(!t) return;
+  const sync=()=>{ const el=document.getElementById("school"); if(!el) return; const v=t.textContent.replace(/\s+/g," ").trim(); el.value=(v==="（學校名稱）")?"":v; el.dispatchEvent(new Event("input",{bubbles:true})); };
+  t.addEventListener("focus",()=>{ const r=document.createRange(); r.selectNodeContents(t); const s=getSelection(); s.removeAllRanges(); s.addRange(r); });
+  t.addEventListener("input",sync);
+  t.addEventListener("keydown",e=>{ if(e.key==="Enter"){ e.preventDefault(); t.blur(); } });
+  t.addEventListener("paste",e=>{ e.preventDefault(); const x=(e.clipboardData||window.clipboardData).getData("text").replace(/\s+/g," "); document.execCommand("insertText",false,x); });
+  t.addEventListener("blur",()=>{ sync(); t.textContent=schoolName(); });
+})();
 document.addEventListener("input", e => { if (e.target.id === "school") updateSchoolTitle(); });
 async function load(){
   let s = null;
@@ -962,7 +970,7 @@ async function renderPages(blank, ex){
   const [c1, x1] = newPage();
   x1.fillStyle = "#147e7c"; x1.fillRect(M, 40, 46, 4);
   x1.fillStyle = "#6a7a80"; x1.font = `700 10.5px ${SANS}`; x1.textBaseline = "alphabetic";
-  x1.fillText("LEARNING PORTFOLIO · PINBEI SENIOR HIGH SCHOOL", M, 62);
+  x1.fillText("LEARNING PORTFOLIO", M, 62);
   x1.fillStyle = "#1b1b1b"; x1.font = `900 30px ${SERIF}`; x1.fillText(schoolName()+"　課程學習成果檔案", M, 104);
   x1.strokeStyle = "#1b1b1b"; x1.lineWidth = 2; x1.beginPath(); x1.moveTo(M, 120); x1.lineTo(PW-M, 120); x1.stroke();
 
