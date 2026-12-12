@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light">
-<title>課程學習成果檔案｜國立屏北高中</title>
-<meta name="description" content="國立屏北高級中學課程學習成果檔案：線上填寫、上傳照片、自動儲存，完成後下載 PDF 繳交。">
-<meta property="og:title" content="課程學習成果檔案｜國立屏北高中">
+<title>課程學習成果檔案</title>
+<meta name="description" content="課程學習成果檔案：線上填寫、上傳照片、自動儲存，完成後下載 PDF 繳交。">
+<meta property="og:title" content="課程學習成果檔案">
 <meta property="og:description" content="線上填寫、上傳照片、自動儲存，完成後下載 PDF 繳交。">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://tseng27.github.io/ai-teaching-observatory/portfolio-worksheet/">
@@ -515,7 +515,7 @@ textarea{resize:vertical;min-height:150px;line-height:1.75}
 <div class="wrap">
   <header class="top">
     <small>LEARNING PORTFOLIO · PINBEI SENIOR HIGH SCHOOL</small>
-    <h1><span>國立屏北高級中學</span>　<span>課程學習成果檔案</span></h1>
+    <h1><span id="schoolTitle">（學校名稱）</span>　<span>課程學習成果檔案</span></h1>
     <p>依序填寫五個區塊、加入照片，完成後按「預覽並下載 PDF」繳交</p>
     <div class="steps" id="steps"></div>
     <button class="btn ex-btn" type="button" id="exampleBtn">👀 看填寫範例</button>
@@ -538,7 +538,8 @@ textarea{resize:vertical;min-height:150px;line-height:1.75}
 
   <section class="card">
     <div class="tab">一、基本資料</div>
-    <div class="grid g2" style="margin-top:6px">
+    <div style="margin-top:6px"><label class="f" for="school">學校名稱</label><input type="text" id="school" data-k="school" maxlength="20" placeholder="例：國立○○高級中學（會印在 PDF 最上面）"></div>
+    <div class="grid g2" style="margin-top:12px">
       <div><label class="f" for="subject">科目名稱</label><input type="text" id="subject" data-k="subject" maxlength="14" placeholder="例：美術"></div>
       <div><label class="f" for="unit">單元／主題</label><input type="text" id="unit" data-k="unit" maxlength="30" placeholder="例：校園公共藝術設計"></div>
     </div>
@@ -743,14 +744,21 @@ function applySnapshot(s){
   if (!d.ink_blue && !d.ink_black) $('[data-k="ink_blue"]').checked = true;
   const im = s.images || {};
   for (const k of SLOTS) setImage(k, im[k] || null, true);
-  updateCounts(); updateProgress();
+  updateCounts(); updateProgress(); if (typeof updateSchoolTitle==="function") updateSchoolTitle();
   return true;
 }
+// ---- 學校名稱：學生自己填，或由網址 ?school=學校名稱 帶入 ----
+function schoolName(){ const el=document.getElementById("school"); return (el && el.value.trim()) || "（學校名稱）"; }
+function updateSchoolTitle(){ const t=document.getElementById("schoolTitle"); if(t) t.textContent=schoolName(); }
+document.addEventListener("input", e => { if (e.target.id === "school") updateSchoolTitle(); });
 async function load(){
   let s = null;
   try { s = await idb.get(STORE); } catch(e) {}
   if (!s) { try { s = JSON.parse(localStorage.getItem(STORE) || "null"); } catch(e) {} }
   if (applySnapshot(s) && s.savedAt) setStatus("已載入上次的內容（" + new Date(s.savedAt).toLocaleString("zh-TW",{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"}) + "）", "ok");
+  const qs=new URLSearchParams(location.search).get("school"), sc=document.getElementById("school");
+  if (qs && sc && !sc.value.trim()) { sc.value = qs.slice(0,20); queueSave && queueSave(); }
+  updateSchoolTitle();
 }
 
 // ---------- counters / progress ----------
@@ -838,7 +846,7 @@ function promptFor(kind, slot){
   if (kind === "learning"){ task = "三、學習內容"; draft = d.learning; follow = "請引導我依「起點→觀察或練習→使用的方法→修正→作品完成」回憶真實過程。一次問我一個簡單問題，共 3～5 題。等我回答後，幫我整理成有順序的學習歷程，約 180～300 字，允許條列。"; }
   if (kind === "reflection"){ task = "四、心得與省思"; draft = d.reflection; follow = "請先問我：1. 最困難或最意外的是什麼？2. 我怎麼處理或改變想法？3. 下一次可以怎麼改進？一次只問一題，等我回答再繼續。最後依我的真實答案整理成 120～220 字的第一人稱省思，避免空泛讚美。"; }
   if (kind === "caption"){ task = "五、佐證資料（照片說明）"; draft = d["cap_" + slot] || ""; follow = "我有一張學習過程的照片。請先問我：照片拍的是哪個階段？我做了什麼？這張照片能證明什麼學習？然後根據我的回答，幫我寫一段 20～40 字、具體而不誇大的照片說明。請不要假裝看過照片。"; }
-  return `你是臺灣高中課程學習歷程的寫作教練。我要完成「國立屏北高級中學課程學習成果檔案」中的【${task}】。\n\n課程背景：\n- 年級：${year}\n- 科目：${subject}\n- 單元／主題：${topic}\n- 我目前寫下的內容：${(draft || "").slice(0,700) || "目前還沒有內容"}\n\n請這樣協助我：\n${follow}\n\n必須遵守：\n1. 先向我提問，不要一開始就代寫整段。用高中生聽得懂的方式，每次只提一個問題。\n2. 不能編造我沒做過的活動、作品、感受、成績或 AI 工具使用情況。\n3. 如果資訊不夠，就繼續問我，不要自行補故事。\n4. 最後的文字保留我的語氣、使用臺灣繁體中文，清楚且自然，不要制式官樣文章。\n5. 結尾提醒我確認內容真實，並自己修改成能代表我的版本。`;
+  return `你是臺灣高中課程學習歷程的寫作教練。我要完成「${schoolName()}課程學習成果檔案」中的【${task}】。\n\n課程背景：\n- 年級：${year}\n- 科目：${subject}\n- 單元／主題：${topic}\n- 我目前寫下的內容：${(draft || "").slice(0,700) || "目前還沒有內容"}\n\n請這樣協助我：\n${follow}\n\n必須遵守：\n1. 先向我提問，不要一開始就代寫整段。用高中生聽得懂的方式，每次只提一個問題。\n2. 不能編造我沒做過的活動、作品、感受、成績或 AI 工具使用情況。\n3. 如果資訊不夠，就繼續問我，不要自行補故事。\n4. 最後的文字保留我的語氣、使用臺灣繁體中文，清楚且自然，不要制式官樣文章。\n5. 結尾提醒我確認內容真實，並自己修改成能代表我的版本。`;
 }
 function openAi(kind, slot){
   $("#aiTitle").textContent = ({overview:"成果概述怎麼寫？",learning:"學習內容怎麼寫？",reflection:"心得與省思怎麼寫？",caption:"照片說明怎麼寫？"})[kind] || "AI 寫作提示";
@@ -926,7 +934,7 @@ function drawContain(ctx, img, b){
 }
 function footer(ctx, n){
   ctx.save(); ctx.fillStyle = "#8a9399"; ctx.font = `11px ${SANS}`; ctx.textAlign = "center"; ctx.textBaseline = "alphabetic";
-  ctx.fillText(`國立屏北高級中學　課程學習成果檔案　${n} / 2`, PW/2, PH - 22); ctx.restore();
+  ctx.fillText(`${schoolName()}　課程學習成果檔案　${n} / 2`, PW/2, PH - 22); ctx.restore();
 }
 function newPage(){
   const c = document.createElement("canvas"); c.width = Math.round(PW*SCALE); c.height = Math.round(PH*SCALE);
@@ -941,7 +949,7 @@ async function renderPages(blank, ex){
   try {
     await Promise.all([
       document.fonts.load(`20px "LXGW WenKai TC"`, (allText || "字") + "0123456789"),
-      document.fonts.load(`700 20px "Noto Serif TC"`, "國立屏北高級中學課程學習成果檔案一二三四五、基本資料概述內容心得與省思佐證"),
+      document.fonts.load(`700 20px "Noto Serif TC"`, schoolName()+"課程學習成果檔案一二三四五、基本資料概述內容心得與省思佐證"),
       document.fonts.load(`12px "Noto Sans TC"`, "科目名稱開課年級單元／主題課程時間指導教師學生姓名班級座號可思考：這個學了什麼？用哪些方法完成照片說明一二三年級國立屏北高級中學課程學習成果檔案0123456789/LEARNINGPORTFOLIO·")
     ]);
   } catch(e) {}
@@ -955,7 +963,7 @@ async function renderPages(blank, ex){
   x1.fillStyle = "#147e7c"; x1.fillRect(M, 40, 46, 4);
   x1.fillStyle = "#6a7a80"; x1.font = `700 10.5px ${SANS}`; x1.textBaseline = "alphabetic";
   x1.fillText("LEARNING PORTFOLIO · PINBEI SENIOR HIGH SCHOOL", M, 62);
-  x1.fillStyle = "#1b1b1b"; x1.font = `900 30px ${SERIF}`; x1.fillText("國立屏北高級中學　課程學習成果檔案", M, 104);
+  x1.fillStyle = "#1b1b1b"; x1.font = `900 30px ${SERIF}`; x1.fillText(schoolName()+"　課程學習成果檔案", M, 104);
   x1.strokeStyle = "#1b1b1b"; x1.lineWidth = 2; x1.beginPath(); x1.moveTo(M, 120); x1.lineTo(PW-M, 120); x1.stroke();
 
   // 一、基本資料 table
@@ -1044,7 +1052,7 @@ const EXAMPLE = {
   data: {
     subject:"美術", unit:"校園公共藝術設計", grade:"一年級", courseTime:"115學年度第1學期", teacher:"曾國正",
     student:"王大明", cls:"101班", seat:"6",
-    overview:"在美術課的「校園公共藝術設計」單元，我學習觀察校園空間與人的互動，先以手繪草圖發想公共藝術作品，再用 AI 生成擬真模擬圖檢視效果。最後完成作品《彩色的夢想》：十二隻彩色鴿子從白色雲朵中飛向天空，象徵屏北學生勇敢追尋夢想、展現自由與希望。",
+    overview:"在美術課的「校園公共藝術設計」單元，我學習觀察校園空間與人的互動，先以手繪草圖發想公共藝術作品，再用 AI 生成擬真模擬圖檢視效果。最後完成作品《彩色的夢想》：十二隻彩色鴿子從白色雲朵中飛向天空，象徵學生勇敢追尋夢想、展現自由與希望。",
     learning:"1. 首先，老師帶我們走訪校園，我選擇圖書館與教室區前面的草地，因為視野開闊，也是大家每天都會經過的地方。\n2. 接著在學習單上寫下主題與關鍵字（飛翔、夢想、自由），畫出十二隻鴿子從雲朵飛向天空的草圖。\n3. 我再畫出單隻鴿子的細節、正面／側面／仰視三個角度，以及作品和建築、草地的關係。\n4. 我思考材質與尺寸：用不鏽鋼與金屬烤漆，高約 3 公尺，每隻鴿子用不同的鮮豔色彩。\n5. 之後用 AI 生成擬真模擬圖，發現細金屬桿從遠處看太單薄，於是考慮改成彩色緞帶，讓往上飛的動態更明顯。",
     reflection:"一開始我以為公共藝術只要好看就好，但畫「與環境關係」和看 AI 模擬圖時才發現，作品要考慮和建築、樹木、人的比例。AI 模擬圖讓我很快看到問題，但要改成什麼樣子，還是要靠我自己的判斷。下次我會先實地量測空間大小，再開始設計。",
     cap_p1:"手繪草圖：十二隻彩色鴿子從雲朵飛向天空", cap_p2:"AI 擬真模擬圖：作品放在圖書館與教室區前的草地", cap_p3:"完成的公共藝術設計構想學習單", cap_p4:"局部細節、不同角度與環境關係的草圖"
@@ -1070,7 +1078,7 @@ function makePdf(pages, d){
   const { jsPDF } = window.jspdf;
   const pdf = new jsPDF({ orientation:"portrait", unit:"mm", format:"a4", compress:true });
   pages.forEach((c, i) => { if (i) pdf.addPage("a4","portrait"); pdf.addImage(c.toDataURL("image/jpeg", 0.9), "JPEG", 0, 0, 210, 297); });
-  pdf.setProperties({ title:"國立屏北高級中學 課程學習成果檔案", author:(d && d.student) || "", subject:[d && d.subject, d && d.unit].filter(Boolean).join(" ") });
+  pdf.setProperties({ title:schoolName()+" 課程學習成果檔案", author:(d && d.student) || "", subject:[d && d.subject, d && d.unit].filter(Boolean).join(" ") });
   return pdf.output("blob");
 }
 function downloadBlob(blob, name){
