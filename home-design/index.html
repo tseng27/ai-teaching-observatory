@@ -1,0 +1,101 @@
+<!DOCTYPE html><html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>我理想中的家｜雙語設計圖鑑</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;background:#f8f6ef;color:#203d38;font:16px/1.6 system-ui,sans-serif}main,header{max-width:1150px;margin:auto;padding:22px}header{display:flex;justify-content:space-between;align-items:center}header a{margin-left:15px}a{color:#206155;text-underline-offset:4px}button,input,textarea{font:inherit;border:1px solid #b6c6bd;border-radius:8px;padding:9px 13px;background:white;color:inherit;cursor:pointer}input,textarea{width:100%;cursor:text}button:hover,a:hover{color:#ae502b}button[aria-pressed=true],.go{background:#21564b;color:white}section{background:#e8e9dd;border-radius:16px;padding:clamp(16px,3vw,36px);margin-bottom:23px}h1,h2,h3,p{margin:0 0 10px}h1,h2{font-family:Georgia,"Noto Serif TC",serif}h1{font-size:clamp(30px,4vw,50px)}small{color:#98522f;letter-spacing:1px}nav,footer{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0}.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,298px),1fr));gap:14px;margin:16px 0 30px}article{background:#fff;padding:18px;border:1px solid #deded4;border-radius:12px;display:flex;flex-direction:column;gap:6px}article.sel{outline:2px solid #347564}article p{flex:1}article a{font-size:15px}article b{font-family:Georgia;font-size:19px;color:#995534}article h3{margin:0;font-size:21px}i{display:block;height:34px;border-radius:6px}#bar{position:sticky;bottom:0;background:#163f37;color:white;display:flex;justify-content:space-between;gap:12px;align-items:center;padding:12px 5%;font-size:14px}#bar a{color:white;white-space:nowrap}textarea{min-height:245px}label{display:block;margin:10px 0}footer a{padding:8px}#chips button{margin:3px;font-size:14px}summary{cursor:pointer}html{scroll-padding-top:15px}
+</style>
+<header><strong>屏北高中　藝術生活</strong><div><a href="#links">案例</a><a href="#make">我的選擇</a></div></header>
+<main><section><small>310　／　HOME DESIGN　＋　雙語圖鑑</small><h1>我理想中的家</h1><p>想想每天回家後最想待的角落。試著比較兩種風格，再決定要把哪一種光線、色彩與材料帶進你的生活。</p>
+<details><summary>第 3 欄怎麼做？</summary>點選「室內風格」看圖片，再選空間、配色、材質與光線。按下方「整理選擇」，複製提示詞給 AI，附上原有草圖或外觀圖。只交家具平面圖、室內效果圖各一張，加一句自己的理由。其他分類自由探索。</details></section>
+<input id="q" type="search" placeholder="搜尋中英文，例如 採光、平面圖、Japandi" aria-label="搜尋中英文專業用語"><nav id="tabs"></nav><p id="tip"></p><div id="cards" class="grid"></div>
+<section id="make"><small>MY DESIGN　／　第 3 欄</small><h2>我的美感選擇</h2><div id="chips"></div>
+<label>現在的空間，哪一點讓你想改變？<input id="now" placeholder="例如：傍晚看書時，窗外的光會刺眼"></label>
+<label>未來想在這裡做什麼？<input id="want" placeholder="例如：坐在窗邊閱讀，抬頭就能看見山"></label>
+<p id="sentence"></p><h3>交給 AI 的設計提示詞</h3><textarea id="out" readonly aria-label="AI 設計提示詞"></textarea>
+<button class="go" id="copy">複製提示詞</button> <button id="clear">重新選擇</button> <span id="msg" role="status"></span>
+<p>請自己寫下選擇理由。不要輸入真實地址或姓名。關閉頁面前請先複製。</p></section>
+<h2 id="links">看看設計師怎麼做</h2><footer>
+<a href="https://tseng27.github.io/my-dream-home/">老師示範｜山嵐靜居</a>
+<a href="https://www.searchome.net/designerintro.aspx?id=19815">設計家｜台灣住宅案例</a>
+<a href="https://www.archdaily.com/search/projects/categories/residential-interiors">ArchDaily｜住宅室內</a>
+<a href="https://www.houzz.com/photos/living-room-ideas-phbr0-bp~t_718">Houzz｜客廳圖庫</a>
+<a href="https://padlet.com/tseng271/115-1-310-s0244dlihulbqt7ikjj1">回到 Padlet</a></footer>
+<p>圖片搜尋會開啟 Pinterest，可能需要登入。挑選參考圖時請保留來源，留意實景與 AI 模擬的差別。圖卡上的配色為示意。</p></main>
+<div id="bar"><span id="count"></span><a href="#make">整理選擇 ↓</a></div>
+<script>
+const data=`室內風格|interior design|比較同一種房間的兩種風格。喜歡的是顏色、家具形狀，還是留白？
+日北歐風|Japandi|低矮家具搭配自然木色，讓視線留給窗外。|e5dfd0,b99671,686951
+北歐風|Scandinavian|淺木、明亮底色和織品讓空間輕盈。|f5f4ec,dec296,859898
+現代簡約|Modern Minimalism|用俐落線條和留白凸顯少數家具。|eeeae4,afa99f,373b39
+侘寂美學|Wabi-sabi|欣賞手作痕跡、粗糙表面和時間留下的變化。|d9cbb5,b49c85,776859
+工業風|Industrial Style|讓磚牆、鋼材和管線成為視覺主角。|a26044,96928b,303331
+世紀中期現代風|Mid-century Modern|細椅腳、有機曲線和深木色搭配鮮明色塊。|865338,ce9133,3e6764
+波希米亞風|Bohemian Style|用編織、圖紋與植物創造層次。|c77c54,e9cfaa,747345
+當代古典風|Contemporary Classic|用簡潔家具搭配古典線板與對稱構圖。|efe7d9,c6af84,526154
+#
+空間用途|interior ideas|從生活動作想空間，試著把風格英文加在空間名稱前面。
+客廳|Living Room|坐下來，視線朝窗外還是朝向家人？
+閱讀角落|Reading Nook|找個有靠背、光線舒服的小角落。
+臥室|Bedroom|想想收納、休息和隱私如何兼顧。
+居家工作室|Home Studio|工作時需要多大的桌面和什麼光線？
+藝術工作室|Artist Studio|讓畫架、材料和作品都有位置。
+開放式廚餐區|Open-plan Kitchen and Dining Area|做飯時也能和家人聊天。
+庭院|Courtyard|讓戶外空間成為室內的風景。
+遊戲室|Gaming Room|坐在螢幕前時，窗光會反射嗎？
+#
+配色|interior color palette|看空間中面積最大的主色和少量的點綴色。
+暖白與淺木|Warm White and Light Oak|以溫和的明亮色調為底。|f6f1e4,e1c399,c59b70
+灰綠與米色|Sage Green and Beige|降低彩度，讓綠色更柔和。|939f87,dcd0b7,f4ecdd
+灰藍與胡桃木色|Dusty Blue and Walnut|冷暖對比讓深木家具更突出。|869db2,f0ebde,754831
+陶土與沙色|Terracotta and Sand|用紅棕色點亮沙色背景。|b56346,e3c5a0,faebdb
+黑白灰|Monochrome|用明暗建立層次。|eeeeea,aaa9a4,292d2d
+#
+材質|interior materials|可複選。觀察表面是否反光、紋理粗細與觸感。
+橡木|Oak|木紋的方向會引導視線。
+清水混凝土|Exposed Concrete|保留混凝土表面及模板痕跡。
+亞麻|Linen|窗簾與抱枕上的細緻織紋。
+藤編|Woven Rattan|透過編織孔隙形成細碎光影。
+磨石子|Terrazzo|用不同顏色的碎粒形成圖案。
+霧面玻璃|Frosted Glass|讓光通過，同時模糊另一側的景物。
+#
+光線|interior lighting|比較光從哪裡來，照到哪裡，影子的邊緣有多清楚。
+自然採光|Daylighting|讓日光從窗戶或天窗進入室內。
+漫射光|Diffused Light|透過紗簾等方式柔化光線和陰影。
+間接照明|Indirect Lighting|讓光先照到牆面或天花板再反射。
+工作照明|Task Lighting|用檯燈等照亮閱讀或作畫的區域。
+重點照明|Accent Lighting|用光線凸顯畫作或特定物件。
+#
+平面與配置圖|house|第 3 欄選「家具配置圖」。平面圖看位置，室內透視圖看站進去的感受。
+家具配置圖|Furniture Layout Plan|從上往下看家具位置和走道。第 3 欄交這張。 
+平面圖|Floor Plan|水平剖切建築後往下看，呈現牆、門窗與房間。
+空間關係圖|Bubble Diagram|用圈圈和連線表示哪些空間需要相鄰。
+機能分區圖|Zoning Diagram|用色塊區分公共、私密與服務區域。
+動線分析圖|Circulation Diagram|箭頭表示人會怎麼走。
+基地配置圖|Site Plan|看建築與道路、入口、庭院的相對位置。
+等角圖|Isometric Drawing|平行線不往消失點集中，可同時看三個方向。
+室內透視圖|Interior Perspective|模擬站在房間裡觀看，近大遠小。
+#
+建築外觀|house architecture|第 2 欄可用。比較屋頂、開窗、外牆與周圍環境。
+現代主義|Modernism|看簡潔量體、水平線條與大面開窗。
+日式現代建築|Modern Japanese|利用庭院、屋簷與木格柵連接內外。
+熱帶現代建築|Tropical Modernism|觀察深屋簷、遮陽與通風設計。
+地中海式住宅|Mediterranean|觀察淺色牆、拱門和戶外露台。
+粗獷主義|Brutalism|以厚重量體與外露材料呈現力量感。
+有機建築|Organic Architecture|讓建築回應地形與周圍自然環境。
+#
+友善與永續|residential design|想想不同年齡的人能否自在使用，以及房子如何回應氣候。
+通用設計|Universal Design|讓不同年齡與能力的人都容易使用。
+無高差入口|Step-free Entrance|推嬰兒車或坐輪椅時也能進出。
+交叉通風|Cross Ventilation|透過不同方向的開口讓空氣流通。
+外遮陽|External Shading|在陽光進入窗戶前先遮擋。
+親自然設計|Biophilic Design|透過採光、景觀與植物連結自然。`.split('\n#\n').map(s=>s.split('\n').map(r=>r.split('|')));
+const $=id=>document.getElementById(id),chosen=new Map(),btn=(t,f)=>{let b=document.createElement('button');b.textContent=t;b.onclick=f;return b};let active=0;
+function render(){
+let term=$('q').value.trim().toLowerCase();$('tabs').replaceChildren();$('cards').replaceChildren();$('tip').textContent=term?'跨分類搜尋結果':data[active][0][2];
+data.forEach(([head,...rows],i)=>{let b=btn(head[0],()=>{active=i;$('q').value='';render()});b.setAttribute('aria-pressed',!term&&i===active);$('tabs').append(b);
+for(let row of rows){let [cn,en,why,pal]=row;if(term?!row.join(' ').toLowerCase().includes(term):i!==active)continue;
+let el=document.createElement('article'),key=i===3?cn:i,on=chosen.get(key)===row,kw=en+' '+head[1];el.className=on?'sel':'';
+el.innerHTML=(pal?'<i style="background:linear-gradient(100deg,#'+pal.split(',').join(' 0 33%,#').replace(/ 0 33%,#([^ ]+) 0 33%,#/,' 50%,#$1 50% 80%,#')+' 80%)"></i>':'')+'<h3>'+cn+'</h3><b>'+en+'</b><p>'+why+'</p><a target="_blank" rel="noopener" href="https://www.pinterest.com/search/pins/?q='+encodeURIComponent(kw)+'">看圖片 ↗ '+kw+'</a>';
+let pick=btn(on?'✓ 已選，點此取消':'加入我的選擇',()=>{if(on)chosen.delete(key);else chosen.set(key,row);render()});pick.setAttribute('aria-pressed',on);el.append(pick);$('cards').append(el)}});if(!$('cards').children.length)$('tip').textContent='沒有找到，試試「木」、「光」或「plan」。';sync()}
+function sync(){let c=$('chips');c.replaceChildren();$('msg').textContent='';let list=[];for(let [k,r] of chosen){c.append(btn(r[0]+' ×',()=>{chosen.delete(k);render()}));list.push(r[0]+'（'+r[1]+'）')};$('count').textContent='已選 '+chosen.size+' 項 · '+(list.length?'可隨時修改':'先選喜歡的風格');let get=k=>chosen.get(k)?.[0]||'＿＿';$('sentence').textContent='我的一句話練習｜我為'+get(1)+'選了'+get(0)+'，用'+get(2)+'搭配'+([...chosen].filter(([k])=>typeof k==='string').map(([,r])=>r[0]).join('、')||'＿＿')+'與'+get(4)+'，因為我想'+($('want').value||'＿＿')+'。';
+$('out').value='我是高中生，正在設計理想中的家。請用繁體中文引導我。\n我想改善：'+($('now').value||'請先問我')+'\n我想在這裡：'+($('want').value||'請先問我')+'\n我的選擇：'+(list.join('、')||'請陪我挑選')+'。\n請先確認生活需求、需要哪些房間與住宅參考圖，一次只問一題。依照我選的方向提供兩種搭配，說明光線、材質和使用感受的差別，等我選擇。保留原有樓層、入口、門窗與特色空間，協助規劃家具和動線。先畫一張含家具的住宅平面示意圖（Furniture Layout Plan），不虛構尺寸與比例尺。等我確認後，再畫同一配置中我最重視的房間，採人眼高度的室內寫實透視圖（Interior Perspective）。其他圖種僅供理解，不必另畫。若不能生成圖片，請給我兩段可分開使用的製圖提示詞。最後請我自己說明美感選擇的理由。'}
+$('q').oninput=render;$('now').oninput=$('want').oninput=sync;$('clear').onclick=()=>{chosen.clear();$('now').value=$('want').value=$('q').value='';render()};$('copy').onclick=async()=>{try{await navigator.clipboard.writeText($('out').value);$('msg').textContent='已複製，可以貼給 AI'}catch{$('out').select();$('msg').textContent='文字已選取，請按複製或 Ctrl+C'}};document.querySelectorAll('footer a').forEach(a=>{a.target='_blank';a.rel='noopener'});render()
+</script></html>
