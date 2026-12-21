@@ -95,7 +95,8 @@
   <section class="panel" data-panel="2" hidden>
     <div class="group">
       <span class="group-title">偵測方式</span>
-      <button class="btn track active" data-track="motion">揮手動態追蹤</button>
+      <button class="btn track active" data-track="hand">✋ 手勢開合追蹤（預設）</button>
+      <button class="btn track" data-track="motion">揮手動態追蹤</button>
       <button class="btn track" data-track="color">手持色物追蹤</button>
       <button class="btn primary" id="camStart2">開啟鏡頭</button>
     </div>
@@ -105,7 +106,11 @@
       <label class="g-item">靈敏度 <input type="range" id="sens2" min="1" max="100" value="55"></label>
       <button class="btn" id="clearInk2">清除空中筆跡</button>
     </div>
-    <p class="hint" id="hint2">對著鏡頭揮手，或移動手中的物品，空中就會留下發光線條並發出聲音。</p>
+    <div class="group air-state">
+      <span class="tag main" id="airStatus">尚未載入手勢模型</span>
+      <span class="tag" id="airInfo">尚未偵測到手：把手舉到鏡頭前</span>
+    </div>
+    <p class="hint" id="hint2">把手舉到鏡頭前：五指張開＝大筆刷，手指合攏或握拳＝細筆刷；手移動畫出清晰線條，停著不動越久，顏色越像水彩一樣往外暈開。</p>
   </section>
 
   <!-- 模式三 -->
@@ -191,6 +196,8 @@
         <tr><td>位置高低（Y 軸）</td><td>音高</td><td>越往上音越高。使用和諧音階，怎麼畫都好聽</td></tr>
         <tr><td>明度（亮暗）</td><td>音量、高頻光澤</td><td>亮的地方聲音較大、較有光澤；暗的地方較輕</td></tr>
         <tr><td>描繪速度與轉折</td><td>音量強弱、打擊點音</td><td>畫得快聲音較強、線條較細；轉彎或停頓會出現短促的點音</td></tr>
+        <tr><td>手的開合（模式二）</td><td>筆刷大小</td><td>五指張開是大筆刷，手指合攏或握拳是細筆刷</td></tr>
+        <tr><td>停留時間（模式二）</td><td>清晰度、聲音延展</td><td>移動時線條清晰、音色明亮；停住不動越久，筆觸越柔和暈開，聲音轉為溫潤的延音</td></tr>
         <tr><td>線條密度</td><td>節奏</td><td>線條密集的地方節奏快，留白處安靜柔和</td></tr>
         <tr><td>聲音（模式四）</td><td>→ 變成畫面</td><td>低頻（鼓點／貝斯）畫大圓與色塊；中頻（旋律）畫流動線條；高頻（泛音）點出亮點</td></tr>
       </tbody>
@@ -198,7 +205,7 @@
     <h3>四種玩法</h3>
     <ol class="howto">
       <li><b>畫上描摹</b>：選範例畫布或上傳自己的畫，用手指或滑鼠沿著線條與色塊描一遍，聽聽你的畫。</li>
-      <li><b>空中描摹</b>：開啟鏡頭，對著鏡頭揮手或拿鮮豔色紙、色筆在空中畫畫。</li>
+      <li><b>空中描摹</b>：開啟鏡頭，把手舉到鏡頭前。五指張開＝大筆刷，手指合攏或握拳＝細筆刷；手移動時畫出清晰線條，停在同一處不動越久，色彩越像水彩一樣往外暈開，聲音也變得溫潤柔和。若手勢模型無法載入，會自動改用本機追蹤（揮手動態或手持色物）。</li>
       <li><b>鏡頭聽畫</b>：把畫作舉到鏡頭前，讓掃描線把畫面轉成音樂；可按「定格仔細聽」。</li>
       <li><b>聽音作畫</b>：上傳音樂、開麥克風或播放示範旋律，讓聲音累積成一幅畫並下載 PNG。</li>
     </ol>

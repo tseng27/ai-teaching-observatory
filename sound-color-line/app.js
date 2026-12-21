@@ -568,6 +568,283 @@ function airStep(x, y, col, now) {
 }
 function hueSat(c) { const h = rgb2hsv(c[0], c[1], c[2]); return [h.h, h.s]; }
 
+/* ================= 模式二升級：手勢開合 → 筆刷大小；停留 → 水彩暈開 ================= */
+const AirPlus = {
+  engine: 'hand',          // 'hand' | 'motion' | 'color'（使用者選擇）
+  mp: null, mpState: 'idle', // idle | loading | ready | failed
+  lastVideoTime: -1, lastDetect: 0,
+  // 筆刷狀態
+  x: null, y: null, seen: 0, present: false,
+  open: 0.5, size: 30, sizeTarget: 30,
+  anchorX: 0, anchorY: 0, dwell: 0, lastT: 0, lastBloom: 0,
+  col: [255, 200, 120], lm: null, opennessRaw: 0.5,
+  bg: null, bgSize: 0
+};
+const MP_VER = '0.10.14';
+async function loadHandModel() {
+  if (AirPlus.mpState === 'loading' || AirPlus.mpState === 'ready') return;
+  AirPlus.mpState = 'loading'; setAirStatus('正在載入手勢模型…');
+  const timeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
+  try {
+    const vision = await timeout(import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@' + MP_VER + '/vision_bundle.mjs'), 15000);
+    const files = await timeout(vision.FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@' + MP_VER + '/wasm'), 15000);
+    const opts = (delegate) => ({ baseOptions: { modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task', delegate }, runningMode: 'VIDEO', numHands: 1 });
+    let lm;
+    try { lm = await timeout(vision.HandLandmarker.createFromOptions(files, opts('GPU')), 20000); }
+    catch (e) { lm = await timeout(vision.HandLandmarker.createFromOptions(files, opts('CPU')), 20000); }
+    AirPlus.mp = lm; AirPlus.mpState = 'ready';
+    setAirStatus(AirPlus.engine === 'hand' ? '手勢模型已就緒' : '手勢模型已就緒（目前使用本機追蹤）');
+  } catch (e) {
+    AirPlus.mpState = 'failed';
+    if (AirPlus.engine === 'hand') { air.method = 'motion'; }
+    setAirStatus('使用本機追蹤模式（手勢模型無法載入）');
+  }
+  updateTrackButtons();
+}
+function setAirStatus(t) { const el = $('#airStatus'); if (el) el.textContent = t; }
+function updateTrackButtons() {
+  $$('.track').forEach(x => x.classList.toggle('active', x.dataset.track === AirPlus.engine));
+}
+function handActive() { return AirPlus.engine === 'hand' && AirPlus.mpState === 'ready' && AirPlus.mp; }
+
+// 將鏡頭正規化座標轉成舞台座標（cover 裁切 + 鏡像）
+function videoToStage(nx, ny) {
+  const vw = video.videoWidth, vh = video.videoHeight;
+  const s = Math.max(W / vw, H / vh), w = vw * s, h = vh * s;
+  let x = (W - w) / 2 + nx * w; const y = (H - h) / 2 + ny * h;
+  if (air.mirror) x = W - x;
+  return { x, y };
+}
+function detectHand(now) {
+  if (!video.videoWidth || video.readyState < 2) return null;
+  if (now - AirPlus.lastDetect < 30) return undefined; // 沿用上次結果
+  AirPlus.lastDetect = now;
+  let res;
+  try { res = AirPlus.mp.detectForVideo(video, now); } catch (e) { return null; }
+  if (!res || !res.landmarks || !res.landmarks.length) return null;
+  return res.landmarks[0];
+}
+let lastHandLm = null;
+function processHand(now) {
+  const lm = detectHand(now);
+  if (lm === undefined) { if (lastHandLm) useHand(lastHandLm, now); return; }
+  lastHandLm = lm;
+  if (!lm) {
+    if (AirPlus.present && now - AirPlus.seen > 250) airLost();
+    return;
+  }
+  useHand(lm, now);
+}
+function useHand(lm, now) {
+  const vw = video.videoWidth, vh = video.videoHeight;
+  const P = (i) => ({ x: lm[i].x * vw, y: lm[i].y * vh });
+  const d = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+  const wrist = P(0), palm = P(9);
+  const base = Math.max(1, d(wrist, palm));
+  const pc = { x: (P(0).x + P(5).x + P(9).x + P(13).x + P(17).x) / 5, y: (P(0).y + P(5).y + P(9).y + P(13).y + P(17).y) / 5 };
+  const tips = [4, 8, 12, 16, 20];
+  let avg = 0; tips.forEach(i => avg += d(P(i), pc)); avg /= tips.length;
+  const ratio = avg / base; // 握拳約 0.9～1.1，張開約 1.8～2.2
+  const open = clamp((ratio - 0.95) / (1.95 - 0.95), 0, 1);
+  AirPlus.opennessRaw = ratio;
+  // 筆刷位置：掌心與食指尖混合
+  const bx = pc.x * 0.6 + P(8).x * 0.4, by = pc.y * 0.6 + P(8).y * 0.4;
+  const st = videoToStage(bx / vw, by / vh);
+  AirPlus.lm = lm;
+  // 顏色：沿用畫面中手部位置的顏色，偏灰時用暖金色
+  let col = [255, 200, 120];
+  try { prx.drawImage(video, lm[9].x * vw - 3, lm[9].y * vh - 3, 6, 6, 0, 0, 1, 1); const c = prx.getImageData(0, 0, 1, 1).data; const hsv = rgb2hsv(c[0], c[1], c[2]); col = hsv.s > 0.35 ? hsv2rgb(hsv.h, 0.85, 1) : [255, 200, 120]; } catch (e) {}
+  brushInput(st.x, st.y, open, col, now, true);
+}
+
+// 本機備援：背景相減法，靜止的手或色物也能持續偵測
+function processLocalPlus(now) {
+  if (!video.videoWidth) return;
+  prx.save();
+  if (air.mirror) { prx.translate(PW, 0); prx.scale(-1, 1); }
+  prx.drawImage(video, 0, 0, PW, PH);
+  prx.restore();
+  const d = prx.getImageData(0, 0, PW, PH).data, n = PW * PH;
+  if (!AirPlus.bg || AirPlus.bg.length !== n) { AirPlus.bg = new Float32Array(n * 3); for (let i = 0; i < n; i++) { AirPlus.bg[i * 3] = d[i * 4]; AirPlus.bg[i * 3 + 1] = d[i * 4 + 1]; AirPlus.bg[i * 3 + 2] = d[i * 4 + 2]; } return; }
+  const thr = lerp(70, 22, air.sens / 100);
+  const satMin = lerp(0.55, 0.28, air.sens / 100);
+  const mask = new Uint8Array(n);
+  let cnt = 0;
+  for (let i = 0; i < n; i++) {
+    const r = d[i * 4], g = d[i * 4 + 1], b = d[i * 4 + 2];
+    const diff = Math.abs(r - AirPlus.bg[i * 3]) + Math.abs(g - AirPlus.bg[i * 3 + 1]) + Math.abs(b - AirPlus.bg[i * 3 + 2]);
+    let fg = diff > thr;
+    if (fg && air.method === 'color') { const hsv = rgb2hsv(r, g, b); if (hsv.s < satMin || hsv.v < 0.22) fg = false; }
+    mask[i] = fg ? 1 : 0; if (fg) cnt++;
+    // 背景緩慢更新；前景處更新更慢，讓停留的手不會太快被吃掉
+    const a = fg ? 0.002 : 0.03;
+    AirPlus.bg[i * 3] += (r - AirPlus.bg[i * 3]) * a; AirPlus.bg[i * 3 + 1] += (g - AirPlus.bg[i * 3 + 1]) * a; AirPlus.bg[i * 3 + 2] += (b - AirPlus.bg[i * 3 + 2]) * a;
+  }
+  if (cnt > n * 0.6) { // 光線大變或鏡頭移動：重設背景
+    for (let i = 0; i < n; i++) { AirPlus.bg[i * 3] = d[i * 4]; AirPlus.bg[i * 3 + 1] = d[i * 4 + 1]; AirPlus.bg[i * 3 + 2] = d[i * 4 + 2]; }
+    return;
+  }
+  if (cnt < 40) { if (AirPlus.present && now - AirPlus.seen > 300) airLost(); return; }
+  // 取最大連通區塊
+  const seen = new Uint8Array(n); let best = null; const stack = [];
+  for (let i = 0; i < n; i++) {
+    if (!mask[i] || seen[i]) continue;
+    let c = 0, sx = 0, sy = 0, minx = PW, maxx = 0, miny = PH, maxy = 0, cr = 0, cg = 0, cb = 0;
+    stack.length = 0; stack.push(i); seen[i] = 1;
+    while (stack.length) {
+      const j = stack.pop(), x = j % PW, y = (j / PW) | 0;
+      c++; sx += x; sy += y; if (x < minx) minx = x; if (x > maxx) maxx = x; if (y < miny) miny = y; if (y > maxy) maxy = y;
+      cr += d[j * 4]; cg += d[j * 4 + 1]; cb += d[j * 4 + 2];
+      if (x > 0 && mask[j - 1] && !seen[j - 1]) { seen[j - 1] = 1; stack.push(j - 1); }
+      if (x < PW - 1 && mask[j + 1] && !seen[j + 1]) { seen[j + 1] = 1; stack.push(j + 1); }
+      if (y > 0 && mask[j - PW] && !seen[j - PW]) { seen[j - PW] = 1; stack.push(j - PW); }
+      if (y < PH - 1 && mask[j + PW] && !seen[j + PW]) { seen[j + PW] = 1; stack.push(j + PW); }
+    }
+    if (c >= 40 && (!best || c > best.c)) best = { c, x: sx / c, y: sy / c, w: maxx - minx + 1, h: maxy - miny + 1, r: cr / c, g: cg / c, b: cb / c };
+  }
+  if (!best) { if (AirPlus.present && now - AirPlus.seen > 300) airLost(); return; }
+  const px = best.x / PW * W, py = best.y / PH * H;
+  // 以區塊大小估算開合：等效直徑相對畫面高度
+  const sizeRatio = Math.sqrt(best.c) / PH; // 約 0.08（小）～0.45（大）
+  const open = clamp((sizeRatio - 0.08) / (0.40 - 0.08), 0, 1);
+  let col;
+  if (air.method === 'color') col = [best.r, best.g, best.b].map(v => Math.round(clamp(v * 1.15, 0, 255)));
+  else { const hsv = rgb2hsv(best.r, best.g, best.b); col = hsv.s > 0.35 ? hsv2rgb(hsv.h, 0.85, 1) : [255, 200, 120]; }
+  AirPlus.lm = null;
+  brushInput(px, py, open, col, now, false);
+}
+function airLost() {
+  AirPlus.present = false; AirPlus.x = null; AirPlus.dwell = 0; AirPlus.lm = null; lastHandLm = null;
+  drawVoice.stop(); dash.energy.style.width = '0%';
+  updateAirInfo();
+}
+
+// 共用筆刷邏輯：位置平滑、停留計時、清晰線條或水彩暈開
+function brushInput(px, py, open, col, now, precise) {
+  const dt = AirPlus.lastT ? Math.min(0.1, (now - AirPlus.lastT) / 1000) : 0.033;
+  AirPlus.lastT = now;
+  if (!AirPlus.present || AirPlus.x == null || now - AirPlus.seen > 500) {
+    AirPlus.x = px; AirPlus.y = py; AirPlus.anchorX = px; AirPlus.anchorY = py; AirPlus.dwell = 0; AirPlus.prevX = px; AirPlus.prevY = py;
+    AirPlus.present = true; AirPlus.open = open;
+    pluck(pitchAt(py / H, 3).freq, timbreOf(...hueSat(col)).id, 0.7, 0.4, 0.2);
+  }
+  AirPlus.seen = now;
+  const a = precise ? 0.45 : 0.35;
+  AirPlus.x = lerp(AirPlus.x, px, a); AirPlus.y = lerp(AirPlus.y, py, a);
+  AirPlus.open = lerp(AirPlus.open, open, 0.25);
+  AirPlus.col = col;
+  const scale = Math.max(0.7, Math.min(W, H) / 600);
+  AirPlus.size = lerp(4, 68, AirPlus.open) * scale;
+  const x = AirPlus.x, y = AirPlus.y;
+  // 停留判斷：以錨點為中心，移動超過門檻就視為移動中
+  const tol = 18;
+  // 以約 0.3 秒前的位置比較，慢慢移動也算「移動中」，不會被誤判為停留
+  AirPlus.hist = AirPlus.hist || [];
+  if (!AirPlus.hist.length || now - AirPlus.seen > 500) AirPlus.hist = [];
+  AirPlus.hist.push({ x, y, t: now });
+  while (AirPlus.hist.length > 1 && now - AirPlus.hist[0].t > 320) AirPlus.hist.shift();
+  const ref = AirPlus.hist[0];
+  const fromAnchor = Math.hypot(x - ref.x, y - ref.y);
+  const moved = Math.hypot(x - AirPlus.prevX, y - AirPlus.prevY);
+  if (fromAnchor > tol) {
+    // 移動中：清晰線條
+    AirPlus.dwell = 0;
+    if (moved > 0.8) drawSeg(inkx, { x: AirPlus.prevX, y: AirPlus.prevY }, { x, y }, col, AirPlus.size * (0.55 + 0.45 * 1), false);
+    AirPlus.anchorX = x; AirPlus.anchorY = y;
+    AirPlus.clarity = 1;
+  } else {
+    AirPlus.dwell += dt;
+    const dwelled = Math.max(0, AirPlus.dwell - 0.35);
+    AirPlus.clarity = clamp(1 - dwelled / (3.5 - 0.35), 0.12, 1);
+    if (AirPlus.dwell > 0.35 && now - AirPlus.lastBloom > 80) {
+      AirPlus.lastBloom = now;
+      watercolorBloom(x, y, AirPlus.size, col, dwelled);
+    } else if (AirPlus.dwell <= 0.35 && moved > 1.5) {
+      drawSeg(inkx, { x: AirPlus.prevX, y: AirPlus.prevY }, { x, y }, col, AirPlus.size, false);
+    }
+  }
+  AirPlus.prevX = x; AirPlus.prevY = y;
+  airSound(x, y, col, AirPlus.clarity, moved);
+  drawBrushCursor(x, y, col);
+  updateAirInfo();
+}
+// 水彩／水墨暈染：多層低透明度徑向漸層 + 有機邊緣，source-over
+function watercolorBloom(x, y, size, col, dwelled) {
+  const spread = clamp(dwelled / (3.5 - 0.35), 0, 1);
+  const R = size * (0.7 + spread * 1.8) + 6;
+  inkx.save();
+  inkx.globalCompositeOperation = 'source-over';
+  for (let k = 0; k < 3; k++) {
+    const ox = (Math.random() - 0.5) * R * 0.35, oy = (Math.random() - 0.5) * R * 0.35;
+    const rr = R * (0.55 + Math.random() * 0.5);
+    const g = inkx.createRadialGradient(x + ox, y + oy, 0, x + ox, y + oy, rr);
+    const al = 0.05 + Math.random() * 0.06;
+    g.addColorStop(0, rgba(col, al + 0.03));
+    g.addColorStop(0.65, rgba(col, al * 0.6));
+    g.addColorStop(1, rgba(col, 0));
+    inkx.fillStyle = g; inkx.beginPath(); inkx.arc(x + ox, y + oy, rr, 0, Math.PI * 2); inkx.fill();
+  }
+  // 水漬邊緣：外圈不規則的深淺
+  if (spread > 0.25) {
+    inkx.strokeStyle = rgba(col, 0.05 + spread * 0.05); inkx.lineWidth = 1.5 + spread * 2;
+    inkx.beginPath();
+    const N = 26;
+    for (let i = 0; i <= N; i++) { const an = i / N * Math.PI * 2; const rr = R * (0.9 + Math.sin(an * 3 + x * 0.01) * 0.06 + (Math.random() - 0.5) * 0.08); const px = x + Math.cos(an) * rr, py = y + Math.sin(an) * rr; i ? inkx.lineTo(px, py) : inkx.moveTo(px, py); }
+    inkx.stroke();
+  }
+  // 中心保持一點濃度
+  const c = inkx.createRadialGradient(x, y, 0, x, y, size * 0.5 + 2);
+  c.addColorStop(0, rgba(col, 0.06)); c.addColorStop(1, rgba(col, 0));
+  inkx.fillStyle = c; inkx.beginPath(); inkx.arc(x, y, size * 0.5 + 2, 0, Math.PI * 2); inkx.fill();
+  inkx.restore();
+}
+function airSound(x, y, col, clarity, moved) {
+  const hsv = rgb2hsv(col[0], col[1], col[2]);
+  const tb = timbreOf(hsv.h, hsv.s);
+  const pch = pitchAt(y / H, 3);
+  // 清晰時明亮俐落；暈開時柔和、低通、延音
+  const sat = hsv.s * (0.35 + 0.65 * clarity);
+  drawVoice.update(pch.freq, 0.35 + 0.3 * clarity, sat, clarity < 0.6 ? 'dream' : tb.id);
+  setDash(col, hsv, clarity < 0.6 ? '溫潤柔和延音' : tb.name, pch.name, clamp(moved / 25, 0.1, 1));
+}
+function drawBrushCursor(x, y, col) {
+  const r = Math.max(3, AirPlus.size / 2);
+  const clarity = AirPlus.clarity == null ? 1 : AirPlus.clarity;
+  fxx.save();
+  // 暈開程度：外圈柔光
+  if (clarity < 0.98) {
+    const g = fxx.createRadialGradient(x, y, r * 0.6, x, y, r * (1.4 + (1 - clarity) * 2));
+    g.addColorStop(0, rgba(col, 0.25 * (1 - clarity) + 0.05)); g.addColorStop(1, rgba(col, 0));
+    fxx.fillStyle = g; fxx.beginPath(); fxx.arc(x, y, r * (1.4 + (1 - clarity) * 2), 0, Math.PI * 2); fxx.fill();
+  }
+  fxx.strokeStyle = rgba([255, 255, 255], 0.35 + clarity * 0.6); fxx.lineWidth = 1 + clarity * 1.5;
+  fxx.shadowColor = rgba(col, 1); fxx.shadowBlur = 6 + (1 - clarity) * 18;
+  fxx.beginPath(); fxx.arc(x, y, r, 0, Math.PI * 2); fxx.stroke();
+  fxx.shadowBlur = 0;
+  fxx.fillStyle = rgba(col, 0.9); fxx.beginPath(); fxx.arc(x, y, 3, 0, Math.PI * 2); fxx.fill();
+  // 手部關節線
+  if (AirPlus.lm && handActive()) {
+    const lm = AirPlus.lm, vw = video.videoWidth, vh = video.videoHeight;
+    const bones = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
+    fxx.strokeStyle = 'rgba(255,255,255,.45)'; fxx.lineWidth = 1.5;
+    bones.forEach(([a, b]) => { const p = videoToStage(lm[a].x, lm[a].y), q = videoToStage(lm[b].x, lm[b].y); fxx.beginPath(); fxx.moveTo(p.x, p.y); fxx.lineTo(q.x, q.y); fxx.stroke(); });
+    fxx.fillStyle = rgba(col, .8);
+    for (let i = 0; i < 21; i++) { const p = videoToStage(lm[i].x, lm[i].y); fxx.beginPath(); fxx.arc(p.x, p.y, 2.5, 0, Math.PI * 2); fxx.fill(); }
+  }
+  fxx.restore();
+}
+let lastInfoT = 0;
+function updateAirInfo() {
+  const el = $('#airInfo'); if (!el) return;
+  if (!AirPlus.present) { el.textContent = '尚未偵測到手：把手舉到鏡頭前'; return; }
+  const clarity = AirPlus.clarity == null ? 1 : AirPlus.clarity;
+  const state = AirPlus.dwell > 0.35 ? '暈開 ' + AirPlus.dwell.toFixed(1) + ' 秒' : '清晰';
+  el.textContent = '開合度 ' + Math.round(AirPlus.open * 100) + '%｜筆刷 ' + Math.round(AirPlus.size) + ' px｜' + state + (clarity < 1 ? '（清晰度 ' + Math.round(clarity * 100) + '%）' : '');
+}
+function processAirPlus(now) {
+  if (handActive()) processHand(now); else processLocalPlus(now);
+}
+
 /* ---------------- 模式三：鏡頭聽畫 ---------------- */
 const scan = { x: 0, playing: true, speed: 35, frozen: null, mirror: true, lastNote: 0, lastTick: 0, cols: 3 };
 const SZ = 96;
@@ -1276,7 +1553,7 @@ $('#brushSize').addEventListener('input', (e) => { brushScale = e.target.value /
 
 /* ---------------- 模式切換 ---------------- */
 let mode = 1, snapMode = false;
-const tips = { 1: '模式一｜畫上描摹：用手指或滑鼠沿著畫上的線條與色塊描一描', 2: '模式二｜空中描摹：對著鏡頭揮手或拿色物在空中畫畫', 3: '模式三｜鏡頭聽畫：把畫舉到鏡頭前，讓掃描線演奏', 4: '模式四｜聽音作畫：讓音樂或你的聲音累積成一幅畫' };
+const tips = { 1: '模式一｜畫上描摹：用手指或滑鼠沿著畫上的線條與色塊描一描', 2: '模式二｜空中描摹：張開手＝大筆刷、合攏＝細筆刷；移動畫清晰線條，停住不動會暈開', 3: '模式三｜鏡頭聽畫：把畫舉到鏡頭前，讓掃描線演奏', 4: '模式四｜聽音作畫：讓音樂或你的聲音累積成一幅畫' };
 function tip(msg, ms) { const el = $('#modeTip'); el.textContent = msg; clearTimeout(tip.t); tip.t = setTimeout(() => { el.textContent = tips[mode]; }, ms || 2500); }
 
 function setMode(m) {
@@ -1295,6 +1572,7 @@ function setMode(m) {
   inkx.clearRect(0, 0, W, H);
   bgx.clearRect(0, 0, W, H);
   prevGray = null; air.sx = null; air.last = null;
+  AirPlus.present = false; AirPlus.x = null; AirPlus.lm = null; lastHandLm = null; AirPlus.bg = null;
   if (m !== 2 && m !== 3) Cam.stop();
   if (m !== 4) stopAllSound();
   art = m === 4;
@@ -1304,6 +1582,7 @@ function setMode(m) {
   if (m === 2 || m === 3) { Cam.start().then(ok => { if (ok && m === 3) scan.x = 0; }); }
   if (m === 3) { video.style.transform = scan.mirror ? 'scaleX(-1)' : ''; }
   if (m === 2) { video.style.transform = air.mirror ? 'scaleX(-1)' : ''; }
+  if (m === 2) { loadHandModel(); updateTrackButtons(); updateAirInfo(); }
   if (m === 4) { resetArt(true); art4.prog = artProgress(); }
 }
 $$('.mode-btn').forEach(b => b.addEventListener('click', () => { Audio.init(); setMode(+b.dataset.mode); }));
@@ -1344,8 +1623,12 @@ $('#bgOpacity').addEventListener('input', (e) => { bgOpacity = e.target.value / 
 
 /* ---------------- 模式二控制 ---------------- */
 $$('.track').forEach(b => b.addEventListener('click', () => {
-  air.method = b.dataset.track; $$('.track').forEach(x => x.classList.toggle('active', x === b));
-  $('#hint2').textContent = air.method === 'color' ? '拿紅、藍、黃等鮮豔的色紙或色筆在鏡頭前移動，螢幕線條顏色與音色會跟著手中的顏色變化！' : '對著鏡頭揮手，或移動手中的物品，空中就會留下發光線條並發出聲音。';
+  AirPlus.engine = b.dataset.track; if (b.dataset.track !== 'hand') air.method = b.dataset.track;
+  AirPlus.present = false; AirPlus.x = null; AirPlus.bg = null; lastHandLm = null;
+  updateTrackButtons();
+  if (b.dataset.track === 'hand') { if (AirPlus.mpState === 'idle') loadHandModel(); else if (AirPlus.mpState === 'failed') setAirStatus('使用本機追蹤模式（手勢模型無法載入）'); else if (AirPlus.mpState === 'ready') setAirStatus('手勢模型已就緒'); else setAirStatus('正在載入手勢模型…'); }
+  else setAirStatus(AirPlus.mpState === 'ready' ? '使用本機追蹤模式（手勢模型已就緒，可切回）' : '使用本機追蹤模式');
+  $('#hint2').textContent = AirPlus.engine === 'hand' ? '把手舉到鏡頭前：五指張開＝大筆刷，手指合攏或握拳＝細筆刷；手移動畫出清晰線條，停著不動越久，顏色越像水彩一樣往外暈開。' : air.method === 'color' ? '拿紅、藍、黃等鮮豔的色紙或色筆在鏡頭前移動，螢幕線條顏色與音色會跟著手中的顏色變化！' : '對著鏡頭揮手，或移動手中的物品，空中就會留下發光線條並發出聲音。';
 }));
 $('#camStart2').addEventListener('click', () => Cam.start());
 $('#flipCam2').addEventListener('click', async () => { Cam.flip(); Cam.stop(); await Cam.start(); video.style.transform = air.mirror ? 'scaleX(-1)' : ''; prevGray = null; });
@@ -1381,7 +1664,7 @@ function loop(now) {
   const dt = Math.min(0.1, (now - lastFrame) / 1000); lastFrame = now;
   fxx.clearRect(0, 0, W, H);
   if (mode === 2 && Cam.stream) {
-    if (now - lastAir > 30) { lastAir = now; try { processAir(now); } catch (e) {} }
+    if (now - lastAir > 30) { lastAir = now; try { processAirPlus(now); } catch (e) { console.warn(e); } }
   }
   if (mode === 3 && (Cam.stream || scan.frozen)) {
     if (!snapMode) { bgx.clearRect(0, 0, W, H); }
@@ -1404,5 +1687,5 @@ setBg('kandinsky');
 setMode(1);
 requestAnimationFrame(drawWave);
 requestAnimationFrame(loop);
-window.__scl = { get mode() { return mode; }, strokes, feat, scan, setMode, art4, get bgKind() { return bgKind; }, get brushScale() { return brushScale; } };
+window.__scl = { get mode() { return mode; }, strokes, feat, scan, setMode, art4, get bgKind() { return bgKind; }, get brushScale() { return brushScale; }, AirPlus, brushInput, watercolorBloom, handActive };
 })();
