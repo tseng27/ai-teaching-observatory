@@ -239,6 +239,7 @@ let bgOpacity = 1;
 let sampleCache = {};
 let uploadedImg = null;
 function makeSample(kind) {
+  if (MASTERPIECES[kind]) return renderMasterpiece(kind);
   const c = document.createElement('canvas'); c.width = 1280; c.height = 720;
   const g = c.getContext('2d');
   if (kind === 'blank') {
@@ -329,7 +330,8 @@ function buildPalette() {
 }
 
 /* ---------------- 筆觸紀錄（模式一） ---------------- */
-let strokes = [];      // [{pts:[{x,y,t,w,color}], color}]
+let strokes = [];
+let brushScale = 1;      // [{pts:[{x,y,t,w,color}], color}]
 let curStroke = null;
 let replaying = false, replayStop = false;
 
@@ -358,10 +360,10 @@ function beginStroke(e) {
   const p = stagePos(e), t = performance.now();
   const col = strokeColorAt(p.x, p.y);
   ptr = { x: p.x, y: p.y, t, speed: 0, id: e.pointerId };
-  curStroke = { pts: [{ x: p.x / W, y: p.y / H, t: 0, w: 8, color: col }] };
+  curStroke = { pts: [{ x: p.x / W, y: p.y / H, t: 0, w: 8 * brushScale, color: col }] };
   strokes.push(curStroke);
   t0Stroke = t;
-  inkx.fillStyle = rgba(col, .95); inkx.beginPath(); inkx.arc(p.x, p.y, 4, 0, Math.PI * 2); inkx.fill();
+  inkx.fillStyle = rgba(col, .95); inkx.beginPath(); inkx.arc(p.x, p.y, 4 * brushScale, 0, Math.PI * 2); inkx.fill();
   soundAt(p.x, p.y, col, 0.2, true);
 }
 let t0Stroke = 0;
@@ -374,7 +376,7 @@ function moveStroke(e) {
   const sp = dist / dt * 1000; // px/s
   ptr.speed = lerp(ptr.speed, sp, 0.35);
   const sn = clamp(ptr.speed / 1400, 0, 1);
-  const w = lerp(16, 3.5, sn);
+  const w = lerp(16, 3.5, sn) * brushScale;
   const col = strokeColorAt(p.x, p.y);
   // 轉折偵測
   const ang = Math.atan2(dy, dx);
@@ -672,6 +674,258 @@ function drawScanOverlay() {
   }
 }
 
+/* ================= 西洋名畫：完整構圖（模式一底圖）與漸進作畫（模式四） ================= */
+const MASTERPIECES = {
+  kandinsky: { title: '構成第八號', artist: '康丁斯基', year: '1923', school: '抽象／幾何音樂感', bg: '#efe6cf', swatches: ['#efe6cf', '#2b4aa0', '#e6be28', '#c83232', '#e67828', '#3c966e', '#1d1d24'],
+    reason: '節奏明快、層次多，呼應康丁斯基《構成第八號》跳躍的幾何圓形與交叉線條' },
+  starry: { title: '星夜', artist: '梵谷', year: '1889', school: '後印象派／流動旋轉', bg: '#1b2f6b', swatches: ['#1b2f6b', '#2f55a4', '#6f9bd8', '#f2d24b', '#f6ea9a', '#1d3b2a', '#0f1a3a'],
+    reason: '中頻旋律流動且帶有起伏張力，呼應梵谷《星夜》旋轉的星空筆觸' },
+  mondrian: { title: '百老匯爵士樂', artist: '蒙德里安', year: '1943', school: '新造型主義／明快節拍', bg: '#f3efe4', swatches: ['#f3efe4', '#f2cf2f', '#d62828', '#1f4fa8', '#9a9a9a', '#ffffff', '#2b2b2b'],
+    reason: '規律明快的拍點與清脆高頻，呼應蒙德里安《百老匯爵士樂》彩色格子的跳躍節奏' },
+  monet: { title: '睡蓮', artist: '莫內', year: '1906', school: '印象派／柔和空靈', bg: '#3f7f86', swatches: ['#3f7f86', '#5aa0a0', '#7fb08a', '#2f5f6e', '#f3d6e0', '#f6ecc0', '#b9a7d8'],
+    reason: '節奏舒緩、音色柔和，呼應莫內《睡蓮》平靜水面與柔和的倒影筆觸' },
+  munch: { title: '吶喊', artist: '孟克', year: '1893', school: '表現主義／強烈張力', bg: '#2a3f6b', swatches: ['#2a3f6b', '#e0602a', '#f2b134', '#c8372d', '#3b5a8f', '#6b4a2b', '#e8d9b0'],
+    reason: '動態起伏強烈、能量張力大，呼應孟克《吶喊》翻湧扭曲的橘紅天空線條' },
+  klimt: { title: '吻', artist: '克林姆', year: '1908', school: '分離派／華麗溫暖', bg: '#b8862f', swatches: ['#b8862f', '#e2b94a', '#f1d98a', '#2b2b2b', '#d8d2c4', '#8c3b6e', '#3f7a4a'],
+    reason: '中頻溫暖、泛音層次豐富，呼應克林姆《吻》華麗的金色裝飾與繽紛紋樣' }
+};
+const MASTER_ORDER = ['kandinsky', 'starry', 'mondrian', 'monet', 'munch', 'klimt'];
+function mulberry32(a) { return function () { let t = a += 0x6D2B79F5; t = Math.imul(t ^ t >>> 15, t | 1); t ^= t + Math.imul(t ^ t >>> 7, t | 61); return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+
+// 每個元素：{p: 出現進度 0~1, band: 'low'|'mid'|'high', d: fn}
+function buildPlan(key) {
+  const rnd = mulberry32(MASTER_ORDER.indexOf(key) * 977 + 13);
+  const E = [];
+  const add = (p, band, d) => E.push({ p: clamp(p, 0, 1), band, d });
+  const C = {
+    circ(g, x, y, r, col, a) { g.globalAlpha = a == null ? 1 : a; g.fillStyle = col; g.beginPath(); g.arc(x, y, Math.max(0.5, r), 0, 7); g.fill(); g.globalAlpha = 1; },
+    ring(g, x, y, r, col, lw, a) { g.globalAlpha = a == null ? 1 : a; g.strokeStyle = col; g.lineWidth = lw; g.beginPath(); g.arc(x, y, Math.max(0.5, r), 0, 7); g.stroke(); g.globalAlpha = 1; },
+    line(g, x1, y1, x2, y2, col, lw, a) { g.globalAlpha = a == null ? 1 : a; g.strokeStyle = col; g.lineWidth = lw; g.lineCap = 'round'; g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke(); g.globalAlpha = 1; },
+    rect(g, x, y, w, h, col, a) { g.globalAlpha = a == null ? 1 : a; g.fillStyle = col; g.fillRect(x, y, w, h); g.globalAlpha = 1; },
+    poly(g, pts, col, a) { g.globalAlpha = a == null ? 1 : a; g.fillStyle = col; g.beginPath(); pts.forEach((p, i) => i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])); g.closePath(); g.fill(); g.globalAlpha = 1; },
+    ell(g, x, y, rx, ry, rot, col, a) { g.globalAlpha = a == null ? 1 : a; g.fillStyle = col; g.beginPath(); g.ellipse(x, y, Math.max(0.5, rx), Math.max(0.5, ry), rot, 0, 7); g.fill(); g.globalAlpha = 1; },
+    // 有筆觸感的短筆畫（略帶弧度）
+    brush(g, x, y, len, ang, col, lw, a, curve) {
+      g.globalAlpha = a == null ? 1 : a; g.strokeStyle = col; g.lineWidth = lw; g.lineCap = 'round';
+      const dx = Math.cos(ang) * len / 2, dy = Math.sin(ang) * len / 2, c = curve || 0;
+      g.beginPath(); g.moveTo(x - dx, y - dy); g.quadraticCurveTo(x - Math.sin(ang) * c, y + Math.cos(ang) * c, x + dx, y + dy); g.stroke(); g.globalAlpha = 1;
+    }
+  };
+  let base;
+  const S = (w, h) => Math.min(w, h);
+
+  if (key === 'kandinsky') {
+    base = (g, w, h) => { C.rect(g, 0, 0, w, h, '#efe6cf'); };
+    const s = 1;
+    // 低頻：彩色圓盤（由大到小、有層次）
+    const discs = [
+      [0.25, 0.46, 0.30, '#2b4aa0', 0.88], [0.25, 0.46, 0.215, '#e6be28', 0.92], [0.25, 0.46, 0.13, '#c83232', 0.94], [0.25, 0.46, 0.052, '#1b1b22', 1],
+      [0.70, 0.28, 0.17, '#e67828', 0.88], [0.70, 0.28, 0.10, '#f2d98a', 0.8],
+      [0.765, 0.72, 0.125, '#3c966e', 0.85], [0.50, 0.78, 0.07, '#8c3ca0', 0.88], [0.875, 0.17, 0.055, '#d33a3a', 0.95],
+      [0.56, 0.17, 0.035, '#2b4aa0', 0.9], [0.40, 0.88, 0.03, '#e67828', 0.9], [0.90, 0.50, 0.028, '#3c966e', 0.9]
+    ];
+    discs.forEach((d, i) => add(0.04 + i * 0.04, 'low', (g, w, h) => C.circ(g, d[0] * w, d[1] * h, d[2] * S(w, h), d[3], d[4])));
+    // 中頻：交叉黑線、三角形
+    const lines = [[0.40, 0.11, 0.92, 0.89, 0.014], [0.06, 0.89, 0.60, 0.17, 0.008], [0.47, 0.95, 0.97, 0.42, 0.006], [0.55, 0.05, 0.55, 0.42, 0.018], [0.12, 0.25, 0.36, 0.06, 0.005], [0.62, 0.62, 0.95, 0.70, 0.005]];
+    lines.forEach((l, i) => add(0.25 + i * 0.08, 'mid', (g, w, h) => C.line(g, l[0] * w, l[1] * h, l[2] * w, l[3] * h, '#1d1d24', Math.max(1.5, l[4] * S(w, h)))));
+    add(0.55, 'mid', (g, w, h) => { const u = S(w, h); C.poly(g, [[0.64 * w, 0.89 * h], [0.705 * w, 0.58 * h], [0.765 * w, 0.89 * h]], '#2a2a32', 0.92); });
+    add(0.66, 'mid', (g, w, h) => { C.poly(g, [[0.08 * w, 0.55 * h], [0.16 * w, 0.42 * h], [0.17 * w, 0.60 * h]], '#e6be28', 0.9); });
+    add(0.72, 'mid', (g, w, h) => { g.strokeStyle = '#1d1d24'; g.lineWidth = Math.max(1, 0.004 * S(w, h)); for (let i = 0; i < 7; i++) { g.beginPath(); g.moveTo((0.05 + i * 0.023) * w, 0.08 * h); g.lineTo((0.035 + i * 0.023) * w, 0.22 * h); g.stroke(); } });
+    // 高頻：棋盤格與彩色點
+    add(0.6, 'high', (g, w, h) => { const u = 0.033 * S(w, h); for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) C.rect(g, 0.82 * w + i * u, 0.78 * h + j * u, u, u, (i + j) % 2 ? '#222' : '#f6f1e4'); });
+    const dots = ['#c83232', '#e6be28', '#2b4aa0', '#3c966e', '#8c3ca0', '#e67828'];
+    for (let i = 0; i < 26; i++) { const x = 0.05 + rnd() * 0.9, y = 0.05 + rnd() * 0.9, r = 0.006 + rnd() * 0.012, col = dots[i % dots.length]; add(0.5 + rnd() * 0.48, 'high', (g, w, h) => C.circ(g, x * w, y * h, r * S(w, h), col, 0.95)); }
+  }
+
+  else if (key === 'starry') {
+    base = (g, w, h) => {
+      const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#16295e'); gr.addColorStop(0.7, '#24407f'); gr.addColorStop(1, '#1b2f5a');
+      g.fillStyle = gr; g.fillRect(0, 0, w, h);
+    };
+    // 低頻：遠山與村莊
+    add(0.03, 'low', (g, w, h) => { g.fillStyle = '#2c4a86'; g.beginPath(); g.moveTo(0, 0.78 * h); for (let x = 0; x <= w; x += w / 24) g.lineTo(x, (0.74 + Math.sin(x / w * 9) * 0.03 + Math.sin(x / w * 21) * 0.012) * h); g.lineTo(w, h); g.lineTo(0, h); g.fill(); });
+    add(0.08, 'low', (g, w, h) => { C.rect(g, 0, 0.84 * h, w, 0.16 * h, '#1d3260'); });
+    for (let i = 0; i < 9; i++) { const x = 0.36 + i * 0.065, bw = 0.035 + rnd() * 0.02, bh = 0.05 + rnd() * 0.06; add(0.12 + i * 0.02, 'low', (g, w, h) => { C.rect(g, x * w, 0.86 * h - bh * h, bw * w, bh * h, '#263f70'); C.poly(g, [[x * w - 2, 0.86 * h - bh * h], [(x + bw / 2) * w, 0.86 * h - (bh + 0.035) * h], [(x + bw) * w + 2, 0.86 * h - bh * h]], '#1a2a52'); if (i % 3 === 0) C.rect(g, (x + bw * 0.35) * w, 0.86 * h - bh * h * 0.6, bw * w * 0.3, bh * h * 0.3, '#e8c95a', 0.8); }); }
+    add(0.22, 'low', (g, w, h) => { C.rect(g, 0.47 * w, 0.70 * h, 0.018 * w, 0.16 * h, '#22355f'); C.poly(g, [[0.465 * w, 0.70 * h], [0.479 * w, 0.62 * h], [0.493 * w, 0.70 * h]], '#22355f'); });
+    // 前景柏樹剪影
+    add(0.1, 'low', (g, w, h) => {
+      g.fillStyle = '#14281f'; g.beginPath(); g.moveTo(0.08 * w, h);
+      g.bezierCurveTo(0.10 * w, 0.70 * h, 0.06 * w, 0.45 * h, 0.15 * w, 0.22 * h);
+      g.bezierCurveTo(0.19 * w, 0.40 * h, 0.16 * w, 0.52 * h, 0.21 * w, 0.66 * h);
+      g.bezierCurveTo(0.24 * w, 0.80 * h, 0.22 * w, 0.92 * h, 0.24 * w, h); g.closePath(); g.fill();
+      g.strokeStyle = '#2f5a3a'; g.lineWidth = Math.max(1, 0.004 * S(w, h));
+      for (let i = 0; i < 6; i++) { g.beginPath(); g.moveTo((0.12 + i * 0.012) * w, (0.95 - i * 0.02) * h); g.quadraticCurveTo((0.15 + i * 0.01) * w, (0.7 - i * 0.07) * h, (0.13 + i * 0.008) * w, (0.45 - i * 0.04) * h); g.stroke(); }
+    });
+    // 中頻：旋轉流場短筆觸
+    const vortices = [[0.45, 0.36, 1], [0.70, 0.30, -0.8], [0.30, 0.30, 0.5]];
+    const blues = ['#3a63b0', '#5b86c9', '#7fa6dc', '#2c4f99', '#9dbdea', '#4a74bd'];
+    const N = 520;
+    for (let i = 0; i < N; i++) {
+      const x = rnd(), y = 0.03 + rnd() * 0.68;
+      let vx = 0.9, vy = 0;
+      vortices.forEach(v => { const dx = (x - v[0]) * 1.6, dy = y - v[1], d2 = dx * dx + dy * dy + 0.01; vx += -dy / d2 * 0.05 * v[2]; vy += dx / d2 * 0.05 * v[2]; });
+      vx += Math.sin(y * 12) * 0.3;
+      const ang = Math.atan2(vy, vx);
+      // 避開柏樹
+      if (x < 0.25 && y > 0.25 && x > 0.06) continue;
+      const col = blues[Math.floor(rnd() * blues.length)], len = 0.025 + rnd() * 0.035, lw = 0.006 + rnd() * 0.006;
+      const p = 0.08 + (i / N) * 0.88;
+      add(p, 'mid', (g, w, h) => C.brush(g, x * w, y * h, len * w, ang, col, Math.max(1.2, lw * S(w, h)), 0.9, len * w * 0.18));
+    }
+    // 大漩渦的黃色描邊
+    for (let i = 0; i < 40; i++) { const a = i / 40 * Math.PI * 4.2, r = 0.03 + i / 40 * 0.13; const x = 0.45 + Math.cos(a) * r * 1.3, y = 0.36 + Math.sin(a) * r; add(0.3 + i / 40 * 0.6, 'mid', (g, w, h) => C.brush(g, x * w, y * h, 0.03 * w, a + Math.PI / 2, i % 3 ? '#d9c46a' : '#f2e29a', Math.max(1.2, 0.006 * S(w, h)), 0.85, 4)); }
+    // 高頻：星月與光環
+    add(0.2, 'high', (g, w, h) => { const u = S(w, h); C.circ(g, 0.88 * w, 0.16 * h, 0.085 * u, '#f6e59a', 0.35); C.circ(g, 0.88 * w, 0.16 * h, 0.06 * u, '#f4d64e'); C.circ(g, 0.905 * w, 0.145 * h, 0.05 * u, '#1d3470'); });
+    const stars = [[0.30, 0.12], [0.56, 0.10], [0.66, 0.18], [0.40, 0.20], [0.76, 0.52], [0.60, 0.55], [0.92, 0.60], [0.50, 0.62], [0.34, 0.50], [0.22, 0.08], [0.84, 0.40]];
+    stars.forEach((st, i) => {
+      add(0.15 + i * 0.07, 'high', (g, w, h) => {
+        const u = S(w, h), x = st[0] * w, y = st[1] * h;
+        for (let k = 3; k >= 1; k--) C.ring(g, x, y, (0.012 + k * 0.011) * u, k % 2 ? '#f2d24b' : '#f6ea9a', Math.max(1, 0.004 * u), 0.55);
+        C.circ(g, x, y, 0.012 * u, '#fbe98a');
+      });
+    });
+  }
+
+  else if (key === 'mondrian') {
+    base = (g, w, h) => { C.rect(g, 0, 0, w, h, '#f3efe4'); };
+    // 低頻：明黃色格線
+    const vx = [0.08, 0.17, 0.29, 0.38, 0.52, 0.63, 0.71, 0.84, 0.93];
+    const hy = [0.10, 0.21, 0.33, 0.42, 0.55, 0.66, 0.78, 0.89];
+    vx.forEach((x, i) => add(0.02 + i * 0.035, 'low', (g, w, h) => C.rect(g, x * w - 0.009 * w, 0, 0.018 * w, h, '#f2cf2f')));
+    hy.forEach((y, i) => add(0.05 + i * 0.04, 'low', (g, w, h) => C.rect(g, 0, y * h - 0.012 * h, w, 0.024 * h, '#f2cf2f')));
+    // 中頻：在節拍上跳出的彩色方塊
+    const cols = vx.concat([0]).map((x, i, a) => x); const xs = [0].concat(vx).concat([1]), ys = [0].concat(hy).concat([1]);
+    const blocks = ['#d62828', '#1f4fa8', '#9a9a9a', '#ffffff', '#2b2b2b', '#f7f3e8'];
+    for (let i = 0; i < xs.length - 1; i++) for (let j = 0; j < ys.length - 1; j++) {
+      if (rnd() > 0.42) continue;
+      const x0 = xs[i], x1 = xs[i + 1], y0 = ys[j], y1 = ys[j + 1];
+      const col = blocks[Math.floor(rnd() * blocks.length)];
+      add(0.2 + rnd() * 0.78, 'mid', (g, w, h) => { const pad = 0.011; C.rect(g, (x0 + pad) * w, (y0 + pad * 1.3) * h, (x1 - x0 - pad * 2) * w, (y1 - y0 - pad * 2.6) * h, col); });
+    }
+    // 高頻：小色塊
+    const small = ['#d62828', '#1f4fa8', '#f2cf2f', '#9a9a9a'];
+    for (let i = 0; i < 34; i++) {
+      const x = xs[Math.floor(rnd() * xs.length)], y = ys[Math.floor(rnd() * ys.length)];
+      const col = small[Math.floor(rnd() * small.length)], sz = 0.018 + rnd() * 0.012;
+      add(0.3 + rnd() * 0.68, 'high', (g, w, h) => C.rect(g, x * w - sz * w / 2, y * h - sz * h / 2, sz * w, sz * h * 1.3, col));
+    }
+  }
+
+  else if (key === 'monet') {
+    base = (g, w, h) => { const gr = g.createLinearGradient(0, 0, w, h); gr.addColorStop(0, '#3b7a86'); gr.addColorStop(0.5, '#4b8f8c'); gr.addColorStop(1, '#356a7a'); g.fillStyle = gr; g.fillRect(0, 0, w, h); };
+    // 低頻：水平倒影筆觸
+    const refl = ['#5aa0a0', '#6fae9a', '#2f5f6e', '#88b7a4', '#477f95', '#a6c4a0', '#b9a7d8'];
+    for (let i = 0; i < 150; i++) {
+      const x = rnd(), y = rnd(), len = 0.05 + rnd() * 0.16, col = refl[Math.floor(rnd() * refl.length)], lw = 0.008 + rnd() * 0.014;
+      add(0.02 + (i / 150) * 0.55, 'low', (g, w, h) => C.brush(g, x * w, y * h, len * w, (rnd0(i) - 0.5) * 0.12, col, Math.max(1.5, lw * S(w, h)), 0.55));
+    }
+    // 中頻：橢圓浮萍葉片與水紋
+    const pads = ['#3f7a4a', '#5b8f4e', '#2f6648', '#6f9a55', '#4a7a62', '#7a8e4a'];
+    for (let i = 0; i < 46; i++) {
+      const x = rnd(), y = 0.08 + rnd() * 0.88, rx = 0.035 + rnd() * 0.05, ry = rx * (0.32 + rnd() * 0.12), rot = (rnd() - 0.5) * 0.5, col = pads[Math.floor(rnd() * pads.length)];
+      add(0.15 + (i / 46) * 0.8, 'mid', (g, w, h) => { C.ell(g, x * w, y * h, rx * w, ry * w, rot, col, 0.92); C.ell(g, x * w - rx * w * 0.2, y * h - ry * w * 0.25, rx * w * 0.5, ry * w * 0.35, rot, '#8fb36a', 0.25); });
+    }
+    for (let i = 0; i < 40; i++) { const x = rnd(), y = rnd(), len = 0.03 + rnd() * 0.06; add(0.3 + rnd() * 0.68, 'mid', (g, w, h) => C.brush(g, x * w, y * h, len * w, 0, '#cfe3d8', Math.max(1, 0.004 * S(w, h)), 0.45)); }
+    // 高頻：睡蓮花
+    const flowers = ['#f3d6e0', '#f8e8ee', '#f6ecc0', '#f1c6d6', '#fbf6ea'];
+    for (let i = 0; i < 16; i++) {
+      const x = 0.04 + rnd() * 0.92, y = 0.08 + rnd() * 0.86, r = 0.014 + rnd() * 0.014, col = flowers[i % flowers.length];
+      add(0.35 + (i / 16) * 0.63, 'high', (g, w, h) => {
+        const u = w;
+        for (let k = 0; k < 7; k++) { const a = k / 7 * Math.PI * 2; C.ell(g, x * w + Math.cos(a) * r * u * 0.7, y * h + Math.sin(a) * r * u * 0.45, r * u * 0.6, r * u * 0.28, a, col, 0.95); }
+        C.circ(g, x * w, y * h, r * u * 0.3, '#f0c94a');
+      });
+    }
+  }
+
+  else if (key === 'munch') {
+    base = (g, w, h) => { C.rect(g, 0, 0, w, h, '#2f4a7a'); C.rect(g, 0, 0.55 * h, w, 0.45 * h, '#243a63'); };
+    // 低頻：峽灣與陸地
+    add(0.03, 'low', (g, w, h) => { C.poly(g, [[0, 0.58 * h], [0.42 * w, 0.52 * h], [0.62 * w, 0.60 * h], [0.40 * w, h], [0, h]], '#1f3458'); });
+    add(0.06, 'low', (g, w, h) => { C.poly(g, [[0.55 * w, h], [0.78 * w, 0.50 * h], [w, 0.46 * h], [w, h]], '#5a3f28'); C.poly(g, [[0.70 * w, h], [0.84 * w, 0.56 * h], [w, 0.55 * h], [w, h]], '#3f4a36', 0.7); });
+    // 斜向木橋透視線
+    add(0.1, 'low', (g, w, h) => { C.poly(g, [[0.0 * w, h], [0.30 * w, h], [0.86 * w, 0.50 * h], [0.76 * w, 0.49 * h]], '#8a6a3e'); });
+    for (let i = 0; i < 7; i++) { const t = i / 7; add(0.12 + i * 0.02, 'low', (g, w, h) => C.line(g, lerp(0.02, 0.77, t) * w, lerp(0.98, 0.50, t) * h, lerp(0.30, 0.86, t) * w, lerp(1.0, 0.505, t) * h, '#4a3520', Math.max(1, 0.004 * S(w, h)), 0.8)); }
+    add(0.14, 'mid', (g, w, h) => { C.line(g, 0.0, 0.92 * h, 0.80 * w, 0.47 * h, '#d8c08a', Math.max(1.5, 0.006 * S(w, h)), 0.8); C.line(g, 0.30 * w, h, 0.88 * w, 0.50 * h, '#d8c08a', Math.max(1.5, 0.006 * S(w, h)), 0.8); });
+    // 橋上兩個行人
+    [[0.62, 0.62], [0.68, 0.60]].forEach((f, i) => add(0.3 + i * 0.05, 'mid', (g, w, h) => { const u = S(w, h); C.rect(g, f[0] * w, f[1] * h, 0.018 * u, 0.09 * u, '#1a1a22'); C.circ(g, f[0] * w + 0.009 * u, f[1] * h - 0.008 * u, 0.011 * u, '#1a1a22'); }));
+    // 前景吶喊人物
+    add(0.35, 'mid', (g, w, h) => {
+      const u = S(w, h), x = 0.40 * w;
+      C.poly(g, [[x - 0.10 * u, h], [x - 0.07 * u, 0.70 * h], [x + 0.07 * u, 0.70 * h], [x + 0.11 * u, h]], '#1d2438');
+      g.fillStyle = '#e8d9b0'; g.beginPath(); g.ellipse(x, 0.60 * h, 0.045 * u, 0.075 * u, 0, 0, 7); g.fill();
+      C.ell(g, x, 0.625 * h, 0.012 * u, 0.022 * u, 0, '#3a2a22');
+      C.circ(g, x - 0.02 * u, 0.585 * h, 0.006 * u, '#2a2a2a'); C.circ(g, x + 0.02 * u, 0.585 * h, 0.006 * u, '#2a2a2a');
+      C.ell(g, x - 0.065 * u, 0.64 * h, 0.018 * u, 0.04 * u, 0.2, '#e8d9b0'); C.ell(g, x + 0.065 * u, 0.64 * h, 0.018 * u, 0.04 * u, -0.2, '#e8d9b0');
+    });
+    // 中高頻：翻湧的天空波浪長線
+    const sky = ['#e0602a', '#f2b134', '#c8372d', '#f0d27a', '#3b5a8f', '#e8853a', '#2a3f6b', '#f6e2a0'];
+    for (let i = 0; i < 120; i++) {
+      const y0 = 0.02 + rnd() * 0.48, col = sky[Math.floor(rnd() * sky.length)], lw = 0.008 + rnd() * 0.012, ph = rnd() * 6, amp = 0.02 + rnd() * 0.05, band = i % 3 === 0 ? 'high' : 'mid';
+      add(0.12 + (i / 120) * 0.86, band, (g, w, h) => {
+        g.strokeStyle = col; g.lineWidth = Math.max(1.5, lw * S(w, h)); g.lineCap = 'round'; g.globalAlpha = 0.9;
+        g.beginPath();
+        for (let x = -0.02; x <= 1.02; x += 0.02) { const y = y0 + Math.sin(x * 7 + ph) * amp + Math.sin(x * 17 + ph * 2) * amp * 0.3 - x * 0.06; const px = x * w, py = y * h + Math.sin(x * 4) * 0.02 * h; x < 0 ? g.moveTo(px, py) : g.lineTo(px, py); }
+        g.stroke(); g.globalAlpha = 1;
+      });
+    }
+  }
+
+  else if (key === 'klimt') {
+    base = (g, w, h) => { const gr = g.createLinearGradient(0, 0, w, h); gr.addColorStop(0, '#c6973a'); gr.addColorStop(1, '#a8772a'); g.fillStyle = gr; g.fillRect(0, 0, w, h); };
+    // 低頻：金箔色塊
+    const golds = ['#e2b94a', '#f1d98a', '#d4a63e', '#f6e6a8', '#b98a30'];
+    for (let i = 0; i < 70; i++) { const x = rnd(), y = rnd(), ww = 0.03 + rnd() * 0.08, hh = 0.02 + rnd() * 0.06, col = golds[Math.floor(rnd() * golds.length)]; add(0.02 + (i / 70) * 0.5, 'low', (g, w, h) => C.rect(g, x * w, y * h, ww * w, hh * h, col, 0.45)); }
+    // 花圃地面
+    add(0.12, 'low', (g, w, h) => { C.ell(g, 0.5 * w, 1.02 * h, 0.62 * w, 0.20 * h, 0, '#3f6a3a'); });
+    // 相擁的人形外輪廓（金色斗篷）
+    add(0.18, 'low', (g, w, h) => {
+      g.fillStyle = '#d9ad45'; g.beginPath(); g.moveTo(0.36 * w, h); g.bezierCurveTo(0.33 * w, 0.55 * h, 0.36 * w, 0.18 * h, 0.50 * w, 0.15 * h); g.bezierCurveTo(0.66 * w, 0.17 * h, 0.68 * w, 0.55 * h, 0.66 * w, h); g.closePath(); g.fill();
+      g.strokeStyle = '#f3dc8a'; g.lineWidth = Math.max(1.5, 0.006 * S(w, h)); g.stroke();
+    });
+    // 中頻：矩形裝飾方塊（男方斗篷）與螺旋（女方）
+    const deco = ['#2b2b2b', '#d8d2c4', '#8c3b6e', '#f1d98a', '#3b3b3b', '#e8e2d2'];
+    for (let i = 0; i < 60; i++) {
+      const x = 0.37 + rnd() * 0.13, y = 0.24 + rnd() * 0.72, ww = 0.012 + rnd() * 0.022, hh = ww * (0.8 + rnd()), col = deco[Math.floor(rnd() * deco.length)];
+      add(0.25 + (i / 60) * 0.7, 'mid', (g, w, h) => { C.rect(g, x * w, y * h, ww * w, hh * w, col, 0.95); });
+    }
+    for (let i = 0; i < 26; i++) {
+      const x = 0.51 + rnd() * 0.13, y = 0.30 + rnd() * 0.66, r = 0.012 + rnd() * 0.02, col = i % 3 ? '#f3dc8a' : '#8c3b6e';
+      add(0.28 + (i / 26) * 0.68, 'mid', (g, w, h) => {
+        g.strokeStyle = col; g.lineWidth = Math.max(1, 0.004 * S(w, h)); g.beginPath();
+        for (let a = 0; a < Math.PI * 4; a += 0.3) { const rr = r * S(w, h) * a / (Math.PI * 4); const px = x * w + Math.cos(a) * rr, py = y * h + Math.sin(a) * rr; a === 0 ? g.moveTo(px, py) : g.lineTo(px, py); }
+        g.stroke();
+      });
+    }
+    // 頭部
+    add(0.4, 'mid', (g, w, h) => { const u = S(w, h); C.circ(g, 0.47 * w, 0.24 * h, 0.055 * u, '#e9c9a0'); C.circ(g, 0.535 * w, 0.27 * h, 0.05 * u, '#efd3ad'); C.ell(g, 0.47 * w, 0.19 * h, 0.07 * u, 0.035 * u, 0, '#3a2a1a'); C.ell(g, 0.57 * w, 0.25 * h, 0.03 * u, 0.08 * u, 0.3, '#7a3a22'); for (let k = 0; k < 6; k++) C.circ(g, (0.55 + k * 0.008) * w, (0.20 + (k % 2) * 0.015) * h, 0.008 * u, k % 2 ? '#d6457a' : '#f3dc8a'); });
+    // 高頻：花草與馬賽克色點
+    const fl = ['#d6457a', '#f3dc8a', '#5a8fd6', '#f4f0e0', '#c8443a', '#8c5cc4', '#f0a23a'];
+    for (let i = 0; i < 90; i++) {
+      const x = rnd(), y = 0.86 + rnd() * 0.13, r = 0.005 + rnd() * 0.008, col = fl[Math.floor(rnd() * fl.length)];
+      add(0.4 + rnd() * 0.58, 'high', (g, w, h) => { C.circ(g, x * w, y * h, r * S(w, h) * 1.4, col, 0.95); });
+    }
+    for (let i = 0; i < 40; i++) { const x = rnd() < 0.5 ? rnd() * 0.32 : 0.68 + rnd() * 0.32, y = rnd(), col = golds[i % golds.length]; add(0.45 + rnd() * 0.53, 'high', (g, w, h) => C.circ(g, x * w, y * h, 0.004 * S(w, h), '#f8eab0', 0.8)); }
+  }
+  E.sort((a, b) => a.p - b.p);
+  return { base, elems: E };
+}
+function rnd0(i) { const x = Math.sin(i * 12.9898) * 43758.5453; return x - Math.floor(x); }
+
+const planCache = {};
+function getPlan(key) { if (!planCache[key]) planCache[key] = buildPlan(key); return planCache[key]; }
+// 完整名畫（模式一底圖用）
+function renderMasterpiece(key) {
+  const c = document.createElement('canvas'); c.width = 1280; c.height = 720;
+  const g = c.getContext('2d');
+  const plan = getPlan(key);
+  g.save(); g.beginPath(); g.rect(0, 0, 1280, 720); g.clip();
+  plan.base(g, 1280, 720);
+  plan.elems.forEach(e => e.d(g, 1280, 720));
+  g.restore();
+  return c;
+}
+
 /* ---------------- 模式四：聽音作畫 ---------------- */
 let art = false; // 是否處於模式四畫布
 const audioEl = $('#audioEl');
@@ -732,68 +986,121 @@ function updateStyleDash(now) {
   $('#styleTempo').textContent = active ? '節奏：' + s.tempo + (s.dens > 0.3 ? '（約 ' + s.bpm + ' 拍/分）' : '') : '';
   $('#styleDom').textContent = active ? '主導：' + s.dom : '';
   $('#styleDyn').textContent = active ? '動態：' + (s.dyn > 0.6 ? '起伏大' : s.dyn > 0.3 ? '中等' : '平穩') : '';
-  setDash(null, null, active ? s.label : '—', active ? s.tempo : '—', clamp(feat.rms * 4, 0, 1));
+  setDash(null, null, active ? s.label : '—', '—', clamp(feat.rms * 4, 0, 1));
   const c = hsv2rgb(s.hue, 0.7, 1); dash.sw.style.background = rgba(c, 1); dashColor = c;
   dash.color.textContent = active ? colorName(s.hue, 0.7, 1) : '—';
 }
 // 畫布累積繪製
-const artState = { t: 0, fx: 0.5, fy: 0.5, px: null, py: null, hueShift: 0 };
-function initArtCanvas() {
-  inkx.fillStyle = '#07080d'; inkx.fillRect(0, 0, W, H);
+/* ---------------- 模式四：音樂配對名畫 → 漸進作畫 ---------------- */
+const art4 = {
+  key: null,            // 目前作畫的名畫
+  choice: 'auto',       // 'auto' 或名畫 key
+  locked: false,        // 自動配對是否已鎖定
+  listenT: 0,           // 已聆聽秒數
+  prog: 0,              // 構圖進度 0~1
+  idx: 0,               // 下一個待畫元素
+  liveT: 0,             // 麥克風／示範旋律累積時間
+  lastDraw: 0,
+  drawnCount: 0,
+  queue: [],            // 待畫（含淡入）
+  matchInfo: null
+};
+function artBase() {
+  const key = art4.key;
+  inkx.save(); inkx.globalCompositeOperation = 'source-over';
+  if (key) getPlan(key).base(inkx, W, H); else { inkx.fillStyle = '#0d0f17'; inkx.fillRect(0, 0, W, H); }
+  inkx.restore();
+}
+function initArtCanvas() { artBase(); }
+function resetArt(keepKey) {
+  art4.prog = 0; art4.idx = 0; art4.liveT = 0; art4.drawnCount = 0; art4.queue = []; art4.lastDraw = 0;
+  if (!keepKey) { art4.key = art4.choice === 'auto' ? null : art4.choice; art4.locked = art4.choice !== 'auto'; art4.listenT = 0; }
+  artBase();
+  updateMatchCard();
+}
+function chooseArt(key, why) {
+  art4.key = key; art4.locked = true;
+  art4.matchInfo = why || 'manual';
+  artBase(); art4.idx = 0; art4.drawnCount = 0;
+  updateMatchCard();
+}
+function matchPainting() {
+  const s = styleFeatures();
+  const b = feat.bright, d = s.dens, y = s.dyn;
+  const sc = {
+    munch: y * 1.6 + clamp(feat.rms * 2, 0, 1) * 0.6 + (d > 2 ? 0.3 : 0),
+    mondrian: clamp(d / 2.5, 0, 1) * 1.1 + s.bands.high * 1.4 + b * 0.6 + (1 - y) * 0.2,
+    kandinsky: clamp(d / 2, 0, 1) * 0.8 + s.bands.mid * 0.8 + b * 0.6 + 0.2,
+    starry: s.bands.mid * 1.5 + y * 0.8 + (d > 0.6 && d < 2.4 ? 0.4 : 0),
+    monet: (1 - clamp(d / 2.5, 0, 1)) * 1.1 + (1 - y) * 0.9 + b * 0.3,
+    klimt: s.bands.mid * 0.9 + s.bands.high * 0.5 + (1 - Math.abs(d - 1.3) / 2) * 0.5 + 0.25
+  };
+  let best = 'starry'; MASTER_ORDER.forEach(k => { if (sc[k] > sc[best]) best = k; });
+  return best;
+}
+function artProgress() {
+  if (soundKind === 'file' && audioEl.duration) {
+    if (seg.active || (seg.end > seg.start && seg.end - seg.start < audioEl.duration - 0.5)) return clamp((audioEl.currentTime - seg.start) / Math.max(1, seg.end - seg.start), 0, 1);
+    return clamp(audioEl.currentTime / audioEl.duration, 0, 1);
+  }
+  return clamp(art4.liveT / 75, 0, 1);
 }
 function paintSound(now, dt) {
-  if (!soundActive) return;
-  const e = clamp(feat.rms * 3.2, 0, 1);
-  if (e < 0.03) return;
-  const s = styleFeatures();
-  artState.t += dt * (0.3 + s.dens * 0.25);
-  const t = artState.t;
-  // 流動位置（李薩如曲線）
-  const nx = 0.5 + 0.42 * Math.sin(t * 0.9) * Math.cos(t * 0.37);
-  const ny = 0.5 + 0.4 * Math.sin(t * 0.63 + 1.3);
-  const x = nx * W, y = ny * H;
-  const baseHue = s.hue;
-  const hue = baseHue + (feat.high - feat.low) * 120 + Math.sin(t * 0.5) * 25;
-  const col = hsv2rgb(hue, 0.55 + feat.mid * 0.45, 0.75 + feat.high * 0.25);
-  inkx.save();
-  inkx.globalCompositeOperation = 'lighter';
-  if (artStyle === 'kandinsky') {
-    if (feat.beat || feat.low > 0.45) { // 低頻：大圓與塊面
-      const r = 20 + feat.low * Math.min(W, H) * 0.28;
-      inkx.strokeStyle = rgba(hsv2rgb(baseHue + 20, .8, 1), .35 + feat.low * .4); inkx.lineWidth = 2 + feat.low * 8;
-      inkx.beginPath(); inkx.arc(x, y, r, 0, Math.PI * 2); inkx.stroke();
-      inkx.fillStyle = rgba(hsv2rgb(baseHue - 30, .7, .9), .06 + feat.low * .12); inkx.beginPath(); inkx.arc(x, y, r * 0.7, 0, Math.PI * 2); inkx.fill();
+  // 自動配對：聆聽約 1.8 秒後鎖定
+  if (soundActive && feat.rms > 0.01) {
+    if (soundKind !== 'file') art4.liveT += dt;
+    if (art4.choice === 'auto' && !art4.locked) {
+      art4.listenT += dt;
+      if (art4.listenT >= 1.8) { chooseArt(matchPainting(), 'auto'); tip('已配對：' + MASTERPIECES[art4.key].artist + '《' + MASTERPIECES[art4.key].title + '》', 3000); }
     }
-    if (feat.mid > 0.12) { // 中頻：直線與三角
-      const len = 30 + feat.mid * Math.min(W, H) * 0.5, a = t * 1.7;
-      inkx.strokeStyle = rgba(col, .25 + feat.mid * .5); inkx.lineWidth = 1.5 + feat.mid * 4;
-      inkx.beginPath(); inkx.moveTo(x - Math.cos(a) * len / 2, y - Math.sin(a) * len / 2); inkx.lineTo(x + Math.cos(a) * len / 2, y + Math.sin(a) * len / 2); inkx.stroke();
-      if (feat.mid > 0.35) { const r = 12 + feat.mid * 50; inkx.fillStyle = rgba(hsv2rgb(hue + 60, .8, 1), .12); inkx.beginPath(); for (let k = 0; k < 3; k++) { const aa = a + k * Math.PI * 2 / 3; const px = x + Math.cos(aa) * r, py = y + Math.sin(aa) * r; k ? inkx.lineTo(px, py) : inkx.moveTo(px, py); } inkx.closePath(); inkx.fill(); }
-    }
-    if (feat.high > 0.08) { const n = Math.floor(feat.high * 10); for (let i = 0; i < n; i++) { inkx.fillStyle = rgba([255, 250, 220], .3 + feat.high * .5); inkx.beginPath(); inkx.arc(Math.random() * W, Math.random() * H, 1 + Math.random() * 3, 0, Math.PI * 2); inkx.fill(); } }
-  } else if (artStyle === 'flow') {
-    if (artState.px != null) {
-      inkx.strokeStyle = rgba(col, .18 + e * .5); inkx.lineWidth = 2 + feat.low * 22; inkx.lineCap = 'round';
-      inkx.shadowColor = rgba(col, .8); inkx.shadowBlur = 10;
-      inkx.beginPath(); inkx.moveTo(artState.px, artState.py);
-      inkx.quadraticCurveTo((artState.px + x) / 2 + Math.sin(t * 3) * 20, (artState.py + y) / 2 + Math.cos(t * 2.3) * 20, x, y); inkx.stroke();
-      // 平行伴線
-      inkx.shadowBlur = 0; inkx.strokeStyle = rgba(hsv2rgb(hue + 40, .7, 1), .12 + feat.mid * .3); inkx.lineWidth = 1 + feat.mid * 4;
-      const off = 10 + feat.mid * 30; inkx.beginPath(); inkx.moveTo(artState.px + off, artState.py - off); inkx.lineTo(x + off, y - off); inkx.stroke();
-    }
-    if (feat.beat) { inkx.fillStyle = rgba(hsv2rgb(baseHue, .8, 1), .18); inkx.beginPath(); inkx.arc(x, y, 16 + feat.low * 70, 0, Math.PI * 2); inkx.fill(); }
-    if (feat.high > 0.1) spark(x, y, [255, 250, 230], Math.floor(feat.high * 4), 3);
-  } else { // light 光影筆觸
-    const r = 12 + e * Math.min(W, H) * 0.18 + feat.low * 60;
-    const rg = inkx.createRadialGradient(x, y, 0, x, y, r);
-    rg.addColorStop(0, rgba(col, .10 + e * .22)); rg.addColorStop(1, rgba(col, 0));
-    inkx.fillStyle = rg; inkx.beginPath(); inkx.arc(x, y, r, 0, Math.PI * 2); inkx.fill();
-    if (feat.beat) { const x2 = Math.random() * W, y2 = Math.random() * H; const c2 = hsv2rgb(baseHue + 180, .6, 1); const g2 = inkx.createRadialGradient(x2, y2, 0, x2, y2, 40 + feat.low * 120); g2.addColorStop(0, rgba(c2, .25)); g2.addColorStop(1, rgba(c2, 0)); inkx.fillStyle = g2; inkx.fillRect(x2 - 200, y2 - 200, 400, 400); }
-    if (artState.px != null && feat.mid > 0.1) { inkx.strokeStyle = rgba([255, 255, 255], .05 + feat.mid * .2); inkx.lineWidth = 1 + feat.high * 3; inkx.beginPath(); inkx.moveTo(artState.px, artState.py); inkx.lineTo(x, y); inkx.stroke(); }
-    if (feat.high > 0.12) { for (let i = 0; i < 3; i++) { inkx.fillStyle = rgba([255, 255, 240], .35); const px = x + (Math.random() - .5) * r * 2, py = y + (Math.random() - .5) * r * 2; inkx.fillRect(px, py, 1.5, 1.5 + feat.high * 8); } }
   }
-  inkx.restore();
-  artState.px = x; artState.py = y;
+  if (!art4.key) return;
+  const target = artProgress();
+  if (target > art4.prog) art4.prog = target;
+  const plan = getPlan(art4.key);
+  // 落筆節流：每 90～140ms 落一筆（一筆可含數個小元素，讓構圖跟上進度）
+  if (now - art4.lastDraw >= 100) {
+    art4.lastDraw = now;
+    let n = 0;
+    const speaking = (soundActive && feat.rms > 0.008) || art4.prog > 0.01;
+    while (art4.idx < plan.elems.length && plan.elems[art4.idx].p <= art4.prog + 0.005 && n < 40) {
+      const el = plan.elems[art4.idx];
+      // 對應頻段有能量時優先落筆；能量低時也會慢慢跟上進度
+      const bandE = el.band === 'low' ? feat.low : el.band === 'mid' ? feat.mid : feat.high;
+      if (!speaking && art4.drawnCount > 0) break;
+      if (bandE < 0.05 && n > 0 && plan.elems[art4.idx].p > art4.prog - 0.03) break;
+      art4.queue.push({ el, a: 0 }); art4.idx++; art4.drawnCount++; n++;
+    }
+    // 完成後，節拍時加上少量細節點綴（總量有上限，不會糊掉）
+    if (art4.idx >= plan.elems.length && speaking && feat.beat && art4.accent < 30) {
+      art4.accent = (art4.accent || 0) + 1;
+    }
+  }
+  // 淡入繪製（正常疊色 source-over）
+  if (art4.queue.length) {
+    inkx.save(); inkx.globalCompositeOperation = 'source-over';
+    for (let i = art4.queue.length - 1; i >= 0; i--) {
+      const q = art4.queue[i];
+      q.a = Math.min(1, q.a + dt * 4);
+      inkx.globalAlpha = 1;
+      // 以暫存透明度繪製：元素內部自帶 alpha，這裡用整體 alpha 疊加需重繪底層，改採直接繪製
+      q.el.d(inkx, W, H);
+      art4.queue.splice(i, 1);
+    }
+    inkx.restore();
+  }
+}
+let lastCardUI = 0;
+function updateMatchCard() {
+  const m = art4.key ? MASTERPIECES[art4.key] : null;
+  const s = styleFeatures();
+  $('#mpTitle').textContent = m ? m.artist + '《' + m.title + '》' : (art4.choice === 'auto' ? '播放音樂後自動配對…' : '');
+  $('#mpMeta').textContent = m ? m.year + '｜' + m.school + (art4.choice === 'auto' ? '｜依音樂自動配對' : '｜手動指定') : '';
+  $('#mpStyle').textContent = m ? '音樂屬性：' + s.label + '・節奏' + s.tempo + '・主導' + s.dom + '・動態' + (s.dyn > 0.6 ? '起伏大' : s.dyn > 0.3 ? '中等' : '平穩') : '';
+  $('#mpReason').textContent = m ? '為什麼像這幅畫：' + m.reason : '播放音樂約 2 秒後，會依節奏、頻段與動態配對一幅西洋名畫，並照它的構圖慢慢畫出來。';
+  const sw = $('#mpSwatches'); sw.innerHTML = '';
+  if (m) m.swatches.forEach(c => { const i = document.createElement('i'); i.style.background = c; sw.appendChild(i); });
+  $$('.mp').forEach(b => b.classList.toggle('active', b.dataset.mp === art4.choice));
 }
 
 /* 音樂來源 */
@@ -819,6 +1126,7 @@ $('#fileAudio').addEventListener('change', (e) => {
   if (audioEl.src && audioEl.src.startsWith('blob:')) URL.revokeObjectURL(audioEl.src);
   audioEl.src = URL.createObjectURL(f);
   $('#audioName').textContent = f.name;
+  if (mode === 4) { art4.choice = art4.choice; resetArt(false); }
   $('#player').hidden = false;
   audioEl.onloadedmetadata = () => {
     seg.start = 0; seg.end = audioEl.duration || 0; seg.active = false;
@@ -946,8 +1254,25 @@ $('#dlBtn').addEventListener('click', () => {
     document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   }, 'image/png');
 });
-$('#clearArt').addEventListener('click', () => { initArtCanvas(); artState.px = null; });
-$$('.style').forEach(b => b.addEventListener('click', () => { artStyle = b.dataset.style; $$('.style').forEach(x => x.classList.toggle('active', x === b)); }));
+$('#clearArt').addEventListener('click', () => { resetArt(true); tip('已清除畫布，會從目前的音樂進度重新畫起。'); art4.prog = artProgress(); });
+$$('.mp').forEach(b => b.addEventListener('click', () => {
+  const k = b.dataset.mp; art4.choice = k;
+  if (k === 'auto') { art4.locked = false; art4.listenT = 0; art4.key = null; artBase(); art4.idx = 0; updateMatchCard(); tip('已切換為依音樂自動配對，播放約 2 秒後會鎖定名畫。', 3000); }
+  else { chooseArt(k, 'manual'); tip('已指定：' + MASTERPIECES[k].artist + '《' + MASTERPIECES[k].title + '》', 2500); }
+}));
+$('#rematchBtn').addEventListener('click', () => {
+  art4.choice = 'auto'; art4.locked = false; art4.listenT = 0; art4.key = null; art4.idx = 0; artBase(); updateMatchCard();
+  tip('重新配對：請播放音樂，約 2 秒後會鎖定最契合的名畫。', 3000);
+});
+$('#sendToM1').addEventListener('click', () => {
+  const c = document.createElement('canvas'); c.width = ink.width; c.height = ink.height;
+  const g = c.getContext('2d'); g.drawImage(ink, 0, 0);
+  const name = art4.key ? MASTERPIECES[art4.key].title : '聲音畫作';
+  setMode(1); strokes = []; inkx.clearRect(0, 0, W, H);
+  setBg('upload', c);
+  tip('已把模式四的作品（' + name + '）載入為底圖，沿著線條與色塊描一描吧！', 4000);
+});
+$('#brushSize').addEventListener('input', (e) => { brushScale = e.target.value / 100; $('#brushSizeVal').textContent = e.target.value + '%'; });
 
 /* ---------------- 模式切換 ---------------- */
 let mode = 1, snapMode = false;
@@ -979,7 +1304,7 @@ function setMode(m) {
   if (m === 2 || m === 3) { Cam.start().then(ok => { if (ok && m === 3) scan.x = 0; }); }
   if (m === 3) { video.style.transform = scan.mirror ? 'scaleX(-1)' : ''; }
   if (m === 2) { video.style.transform = air.mirror ? 'scaleX(-1)' : ''; }
-  if (m === 4) { initArtCanvas(); artState.px = null; }
+  if (m === 4) { resetArt(true); art4.prog = artProgress(); }
 }
 $$('.mode-btn').forEach(b => b.addEventListener('click', () => { Audio.init(); setMode(+b.dataset.mode); }));
 
@@ -1079,5 +1404,5 @@ setBg('kandinsky');
 setMode(1);
 requestAnimationFrame(drawWave);
 requestAnimationFrame(loop);
-window.__scl = { get mode() { return mode; }, strokes, feat, scan, setMode };
+window.__scl = { get mode() { return mode; }, strokes, feat, scan, setMode, art4, get bgKind() { return bgKind; }, get brushScale() { return brushScale; } };
 })();

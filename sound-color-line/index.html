@@ -67,7 +67,10 @@
   <section class="panel" data-panel="1">
     <div class="group">
       <span class="group-title">底圖</span>
-      <button class="btn sample active" data-sample="kandinsky">康丁斯基幾何</button>
+      <button class="btn sample active" data-sample="kandinsky">康丁斯基《構成第八號》</button>
+      <button class="btn sample" data-sample="starry">梵谷《星夜》</button>
+      <button class="btn sample" data-sample="mondrian">蒙德里安《百老匯爵士樂》</button>
+      <button class="btn sample" data-sample="monet">莫內《睡蓮》</button>
       <button class="btn sample" data-sample="flow">流動色塊</button>
       <button class="btn sample" data-sample="blank">空白自由畫布</button>
       <label class="btn file">上傳畫作／拍照<input type="file" id="fileImg" accept="image/*"></label>
@@ -83,6 +86,7 @@
       <span class="group-title">筆觸</span>
       <button class="btn primary" id="replayBtn">▶ 重播我的筆觸</button>
       <button class="btn" id="clearInk1">清除筆跡</button>
+      <label class="g-item">筆觸粗細 <input type="range" id="brushSize" min="30" max="300" value="100"> <span id="brushSizeVal">100%</span></label>
       <label class="g-item">底圖透明度 <input type="range" id="bgOpacity" min="0" max="100" value="100"></label>
     </div>
   </section>
@@ -128,10 +132,18 @@
       <button class="btn" id="demoBtn">♪ 內建示範旋律</button>
     </div>
     <div class="group">
-      <span class="group-title">畫風</span>
-      <button class="btn style active" data-style="kandinsky">康丁斯基幾何</button>
-      <button class="btn style" data-style="flow">流動線條</button>
-      <button class="btn style" data-style="light">光影筆觸</button>
+      <span class="group-title">名畫構圖</span>
+      <button class="btn mp active" data-mp="auto">✨ 依音樂自動配對名畫</button>
+      <button class="btn mp" data-mp="kandinsky">康丁斯基《構成第八號》</button>
+      <button class="btn mp" data-mp="starry">梵谷《星夜》</button>
+      <button class="btn mp" data-mp="mondrian">蒙德里安《百老匯爵士樂》</button>
+      <button class="btn mp" data-mp="monet">莫內《睡蓮》</button>
+      <button class="btn mp" data-mp="munch">孟克《吶喊》</button>
+      <button class="btn mp" data-mp="klimt">克林姆《吻》</button>
+      <button class="btn" id="rematchBtn">↻ 重新配對</button>
+    </div>
+    <div class="group">
+      <button class="btn primary" id="sendToM1">🎨 送去模式一描摹</button>
       <button class="btn" id="dlBtn">⬇ 下載聲音畫作 (PNG)</button>
       <button class="btn" id="clearArt">清除畫布</button>
     </div>
@@ -155,7 +167,13 @@
       <button class="btn primary" id="liveStopBtn">■ 停止</button>
       <span class="hint" id="liveInfo"></span>
     </div>
-    <p class="hint">播放音樂、對著麥克風拍手或哼唱，聲音會在畫布上慢慢累積成一幅畫：低頻畫大圓與塊面、中頻畫旋律線條、高頻點出亮點。</p>
+    <div class="match-card" id="matchCard">
+      <div class="mc-head"><span class="dash-label">音樂配對西洋名畫</span><b id="mpTitle">播放音樂後自動配對…</b><span id="mpMeta" class="mc-meta"></span></div>
+      <div class="mc-swatches" id="mpSwatches"></div>
+      <div id="mpStyle" class="mc-meta"></div>
+      <div id="mpReason" class="mc-reason">播放音樂約 2 秒後，會依節奏、頻段與動態配對一幅西洋名畫，並照它的構圖慢慢畫出來。</div>
+    </div>
+    <p class="hint">播放音樂、對著麥克風拍手或哼唱，系統會配對一幅西洋名畫，並依音樂進度照那幅畫的構圖逐步畫出來：低頻鋪底與大形、中頻畫主要線條與形狀、高頻加上細節點綴。畫好後可按「送去模式一描摹」。</p>
   </section>
 </main>
 
